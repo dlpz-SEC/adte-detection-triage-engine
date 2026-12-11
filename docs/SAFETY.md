@@ -39,7 +39,7 @@ action on them.
 
 The following environment variables and the **Safety Gates** UI panel document
 the *intended* gating model for a future automated-containment layer (see the
-roadmap in `docs/PROJECT_PROGRESS.md`). **They are surfaced read-only and do not
+Roadmap section of the top-level `README.md`). **They are surfaced read-only and do not
 gate anything today**, because ADTE performs no automated actions:
 
 | Variable | Default | Reserved purpose |

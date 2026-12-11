@@ -635,7 +635,7 @@ is still in progress:
   (`docs/runbooks/secret-rotation.md`).
 
 See [SECURITY.md](SECURITY.md) for how to report a vulnerability, and
-[docs/PROJECT_PROGRESS.md](docs/PROJECT_PROGRESS.md) for the full project history.
+[docs/archive/PROJECT_PROGRESS.md](docs/archive/PROJECT_PROGRESS.md) for the phase-by-phase build history through August 2026.
 
 ## Limitations
 
@@ -731,7 +731,7 @@ Every item below is implemented in this repository and covered by the test suite
 |-------|----------|
 | **Python 3.11**: full type hints, Google-style docstrings, Pydantic v2 models for every ingested incident and event | entire `adte/` package, `adte/models.py` |
 | **Testing**: 1180 tests; unit, integration, adversarial, and **golden-parity** pins that fail CI on a 1-point scoring drift | `tests/` |
-| **Change control under risk**: rollback tags, additive-only diffs, and sha256 output-parity proofs before and after every edit to scoring-critical code | `docs/PROJECT_PROGRESS.md` |
+| **Change control under risk**: rollback tags, additive-only diffs, and sha256 output-parity proofs before and after every edit to scoring-critical code | `docs/archive/PROJECT_PROGRESS.md` |
 | **Concurrency**: `ThreadPoolExecutor` fan-out across providers and IPs, request deadlines, SQLite state that is safe across processes | `adte/intel/aggregator.py`, `adte/intel/threat_intel.py`, `adte/server.py`, `adte/store/` |
 | **Databases**: SQLite with `BEGIN IMMEDIATE` race-safe upserts, lazy schema migrations, indexing, retention pruning | `adte/store/case_store.py` |
 | **API design**: 29 routes (25 under `/api`), RBAC on every data and mutation route, structured JSON errors with 422 for invalid input, CSV / JSON export | `adte/server.py`, `docs/RUNDOWN.md` |
@@ -754,7 +754,7 @@ Every item below is implemented in this repository and covered by the test suite
 | [docs/EXTENSIONS.md](docs/EXTENSIONS.md) | Adapter contract for adding a source |
 | [docs/ALERT_ROUTING.md](docs/ALERT_ROUTING.md), [docs/AUTO_TICKET.md](docs/AUTO_TICKET.md) | Optional Slack routing and ticket scripts |
 | [docs/INJECTION_GAP_REPORT.md](docs/INJECTION_GAP_REPORT.md) | Prompt-injection test results and gaps |
-| [docs/PROJECT_PROGRESS.md](docs/PROJECT_PROGRESS.md) | Phase-by-phase project history |
+| [docs/archive/](docs/archive/README.md) | Archived docs, including the phase-by-phase build history through August 2026 |
 | [SECURITY.md](SECURITY.md) | Vulnerability reporting |
 
 ## Development
