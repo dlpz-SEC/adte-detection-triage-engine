@@ -19,6 +19,11 @@ Usage::
 Environment variables:
     ADTE_SLACK_WEBHOOK: Slack incoming webhook URL.  When unset, alerts are
         printed to stdout instead.
+    ADTE_ROUTER_KEY: API key sent as ``X-ADTE-Key`` on every ADTE call.
+        ``/api/queue`` and ``/api/triage`` need the analyst role, so a server
+        with keys configured answers 401 without it.  Leave it unset only
+        for a server in demo mode.  It is sent over HTTPS, or over plain HTTP
+        to a loopback host only; the router refuses to start otherwise.
     ADTE_LINEAR_API_KEY / ADTE_TRELLO_API_KEY: See scripts/ticket_client.py.
 """
 
@@ -30,6 +35,7 @@ import os
 import sys
 import time
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 
@@ -45,6 +51,67 @@ _QUEUE_PARAMS: dict[str, int] = {
 
 MAX_QUEUE_SIZE: int = 1000
 
+_LOOPBACK_HOSTS: frozenset[str] = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _router_key() -> str:
+    """Return the router's ADTE API key from ``ADTE_ROUTER_KEY`` (blank = unset).
+
+    Returns:
+        The stripped key, or an empty string when the variable is unset.
+    """
+    return (os.environ.get("ADTE_ROUTER_KEY") or "").strip()
+
+
+def _auth_headers() -> dict[str, str]:
+    """Build the ADTE auth header for one request.
+
+    Returns:
+        ``{"X-ADTE-Key": key}`` when ``ADTE_ROUTER_KEY`` is set, else ``{}``.
+    """
+    key = _router_key()
+    return {"X-ADTE-Key": key} if key else {}
+
+
+def check_key_transport(base_url: str) -> str | None:
+    """Refuse to send the router key in clear text to a remote host.
+
+    Args:
+        base_url: ADTE server base URL.
+
+    Returns:
+        An error message when a key is set and ``base_url`` is plain HTTP to a
+        non-loopback host, else ``None``.
+    """
+    if not _router_key():
+        return None
+    parts = urlsplit(base_url)
+    if parts.scheme == "https":
+        return None
+    if parts.scheme == "http" and (parts.hostname or "") in _LOOPBACK_HOSTS:
+        return None
+    return (
+        f"Refusing to send ADTE_ROUTER_KEY to {parts.scheme}://{parts.hostname}: "
+        "use https://, or http:// to localhost only."
+    )
+
+
+def _warn_status(what: str, status: int) -> None:
+    """Log a non-200 ADTE answer, with a hint when it is an auth refusal.
+
+    Args:
+        what: Short name of the call, for the log line.
+        status: HTTP status code ADTE returned.
+    """
+    if status in (401, 403):
+        _log.warning(
+            "%s returned HTTP %s: check ADTE_ROUTER_KEY (analyst role or higher)",
+            what,
+            status,
+        )
+    else:
+        _log.warning("%s returned HTTP %s", what, status)
+
 
 def fetch_queue(base_url: str) -> list[dict[str, Any]]:
     """Fetch the current triage queue from the ADTE server.
@@ -59,10 +126,11 @@ def fetch_queue(base_url: str) -> list[dict[str, Any]]:
         resp = requests.get(
             f"{base_url}/api/queue",
             params=_QUEUE_PARAMS,
+            headers=_auth_headers(),
             timeout=10,
         )
         if resp.status_code != 200:
-            _log.warning("Queue poll returned HTTP %s", resp.status_code)
+            _warn_status("Queue poll", resp.status_code)
             return []
         return resp.json().get("rows", [])
     except requests.RequestException as exc:
@@ -87,10 +155,11 @@ def fetch_triage(base_url: str, incident_json: dict[str, Any]) -> dict[str, Any]
         resp = requests.post(
             f"{base_url}/api/triage",
             json=incident_json,
+            headers=_auth_headers(),
             timeout=15,
         )
         if resp.status_code != 200:
-            _log.warning("Triage enrichment returned HTTP %s", resp.status_code)
+            _warn_status("Triage enrichment", resp.status_code)
             return None
         return resp.json()
     except requests.RequestException as exc:
@@ -262,8 +331,9 @@ def _parse_args() -> argparse.Namespace:
 def main() -> None:
     """Entry point for the ADTE alert router.
 
-    Reads ``ADTE_SLACK_WEBHOOK`` from the environment, prints a startup
-    banner, then enters the polling loop.
+    Reads ``ADTE_SLACK_WEBHOOK`` and ``ADTE_ROUTER_KEY`` from the environment,
+    exits with status 2 if the key would travel in clear text, prints a
+    startup banner, then enters the polling loop.
     """
     logging.basicConfig(
         level=logging.INFO,
@@ -275,12 +345,18 @@ def main() -> None:
     interval: int = args.interval
     webhook_url: str | None = os.environ.get("ADTE_SLACK_WEBHOOK") or None
 
+    transport_error = check_key_transport(base_url)
+    if transport_error:
+        print(transport_error, file=sys.stderr)
+        sys.exit(2)
+
     slack_status = "configured" if webhook_url else "stdout fallback (ADTE_SLACK_WEBHOOK not set)"
     print(
         "ADTE Alert Router\n"
         f"  ADTE URL:      {base_url}\n"
         f"  Poll interval: {interval}s\n"
-        f"  Slack:         {slack_status}"
+        f"  Slack:         {slack_status}\n"
+        f"  ADTE key:      {'set' if _router_key() else 'not set (demo-mode servers only)'}"
     )
 
     run_loop(base_url, interval, webhook_url)

@@ -33,6 +33,11 @@ skipped.  See [AUTO_TICKET.md](AUTO_TICKET.md) for ticket provider setup.
 ## Prerequisites
 
 - The ADTE server must be running (`python -m adte.server` or via the CLI).
+- If the server has any `ADTE_API_KEY_*` set (every real deployment), set
+  `ADTE_ROUTER_KEY` to a key with the analyst role or higher. `/api/queue` and
+  `/api/triage` answer 401 without it, and the router logs a hint naming the
+  variable. The key travels over HTTPS, or plain HTTP to localhost only; the
+  router exits with status 2 rather than send it in clear text to a remote host.
 - `requests` must be installed — it is already listed in `pyproject.toml` so a
   standard `pip install -e .` covers it.
 
@@ -53,8 +58,9 @@ python scripts/alert_router.py [--url URL] [--interval N]
 # Default — poll localhost every 60 seconds
 python scripts/alert_router.py
 
-# Remote server, 30-second interval
-python scripts/alert_router.py --url http://adte.internal:5000 --interval 30
+# Remote server over HTTPS, 30-second interval, analyst-role key
+export ADTE_ROUTER_KEY="<analyst-or-higher key>"
+python scripts/alert_router.py --url https://adte.example.com --interval 30
 ```
 
 ---
@@ -63,6 +69,7 @@ python scripts/alert_router.py --url http://adte.internal:5000 --interval 30
 
 | Variable | Required | Description |
 |----------|----------|-------------|
+| `ADTE_ROUTER_KEY` | When the server has keys | Sent as `X-ADTE-Key` on every ADTE call; needs the analyst role or higher. HTTPS, or HTTP to localhost only. |
 | `ADTE_SLACK_WEBHOOK` | No | Slack incoming webhook URL.  When unset, `high_risk` alerts go to stdout. |
 | `ADTE_LINEAR_API_KEY` | No | Linear personal API key for ticket creation. |
 | `ADTE_LINEAR_TEAM_ID` | No | Linear team ID (required when using Linear). |

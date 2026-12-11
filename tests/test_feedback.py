@@ -266,6 +266,40 @@ def test_fp_registry_promotion_blocked_for_analyst_role(
     assert "senior_analyst" in resp.get_json()["error"]
 
 
+def test_refused_fp_promotion_writes_no_feedback_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A 403 on FP promotion leaves no feedback row and no registry entry.
+
+    The client is told the request was refused, so the audit trail must not
+    record the label anyway (it used to: log_feedback ran before the check).
+    """
+    import adte.server as srv
+
+    db_path = tmp_path / "test.db"
+    registry_path = _make_registry(tmp_path)
+    registry_before = registry_path.read_text(encoding="utf-8")
+
+    monkeypatch.setattr(srv, "DB_PATH", db_path)
+    monkeypatch.setattr(srv, "REGISTRY_PATH", registry_path)
+    monkeypatch.setenv("ADTE_API_KEY_ANALYST", "analyst-test-key")
+    monkeypatch.setenv("ADTE_API_KEY_SENIOR", "senior-test-key")
+    monkeypatch.setitem(srv.app.config, "TESTING", False)
+
+    init_db(db_path)
+    with srv.app.test_client() as client:
+        resp = client.post(
+            "/api/feedback",
+            data=json.dumps({"incident_id": "INC-NOROW", "label": "fp", "ip": "203.0.113.9"}),
+            content_type="application/json",
+            headers={"X-ADTE-Key": "analyst-test-key"},
+        )
+
+    assert resp.status_code == 403
+    assert query_feedback(db_path) == []
+    assert registry_path.read_text(encoding="utf-8") == registry_before
+
+
 def test_fp_registry_promotion_allowed_for_senior_analyst_role(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

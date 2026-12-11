@@ -2253,16 +2253,21 @@ def feedback() -> Any:
     if _is_reserved_drill_id(incident_id):
         return jsonify({"error": _DRILL_ID_RESERVED_ERROR}), 422
 
+    # The promotion privilege check runs BEFORE log_feedback, like the drill
+    # check above: a request answered 403 must leave no feedback row behind,
+    # or the audit trail records a label the caller was told was refused.
+    if label == "fp" and ip:
+        caller = _caller_role()
+        if ROLES.get(caller, -1) < ROLES["senior_analyst"]:
+            return jsonify(
+                {"error": "Promoting IPs to the FP registry requires senior_analyst role"}
+            ), 403
+
     try:
         log_feedback(incident_id, label, ip, DB_PATH)
 
         registry_updated = False
         if label == "fp" and ip:
-            caller = _caller_role()
-            if ROLES.get(caller, -1) < ROLES["senior_analyst"]:
-                return jsonify(
-                    {"error": "Promoting IPs to the FP registry requires senior_analyst role"}
-                ), 403
             registry_updated = add_fp_entry(ip, "Auto-added by ADTE feedback loop", REGISTRY_PATH)
 
         return jsonify(
