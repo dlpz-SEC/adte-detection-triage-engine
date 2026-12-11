@@ -188,7 +188,8 @@ non-monotonic**: weak context would *downgrade* a strong alert. Verified
 counterexample: the Wazuh both-signals-skipped scenario scores 78/`high_risk` solo;
 under share normalization, one correlated sibling would have dragged it to
 67/`medium_risk` — more evidence producing a *lower* verdict. Under the shipped
-additive design the same alert goes 78 → 83 (one sibling) → 88 (kill-chain).
+additive design the same alert goes 78 → 83 (one sibling) → 91 (two siblings plus an
+ascending kill chain, which needs at least two siblings: 78 + 8 + 5).
 
 ### Not applicable vs skipped
 
