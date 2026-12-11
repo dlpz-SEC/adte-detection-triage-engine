@@ -62,9 +62,12 @@ $env:ADTE_WAZUH_PASS = "your-wazuh-password"
 
 > **Note:** If no `ADTE_API_KEY_*` vars are set, ADTE runs in demo mode — read requests (GET/HEAD/OPTIONS) pass through without a key, but **every write (POST/PUT/DELETE/PATCH) returns 403 "Demo mode active"**. This keeps un-keyed browsing friction-free without ever allowing un-keyed triage or deletion.
 
-### Step 2 — Start the Flask Server
+### Step 2 — Build the Frontend and Start the Flask Server
+
+The bundle (`frontend/bundle.js`) is gitignored, so build it once with Node.js 20 (the Dockerfile's version) before the first run:
 
 ```powershell
+cd frontend; npm ci; npm run build; cd ..
 python -m adte.server
 # Server starts on http://localhost:5000
 ```
@@ -185,7 +188,7 @@ Regenerated from the `@app.route` decorators in `adte/server.py` (29 route handl
 | 16 | GET | `/api/stats/mitre` | analyst | 10/min | MITRE technique frequency aggregated from the audit log |
 | 17 | GET | `/api/stats/feedback` | analyst | 10/min | FP/TP feedback ratio aggregated from the audit log |
 | 18 | GET | `/api/feedback` | analyst | 60/min | Analyst FP/TP feedback history |
-| 19 | POST | `/api/feedback` | analyst | 30/min | Submit FP/TP label; auto-promotes FP IPs to YAML registry |
+| 19 | POST | `/api/feedback` | analyst | 30/min | Submit FP/TP label; an FP label with an IP is promoted to the YAML registry (needs senior_analyst) |
 | 20 | DELETE | `/api/verdicts` | admin | 5/min | Clear all verdict audit log rows |
 | 21 | DELETE | `/api/feedback` | admin | 5/min | Clear all analyst feedback rows |
 | 22 | GET | `/api/cases` | analyst | 60/min | List correlated alert cases |
@@ -399,7 +402,7 @@ There is no execution layer today, so these gates enforce nothing — the table 
 | `mitre` | MITRE/NIST | MITRE ATT&CK technique tags and NIST 800-61 phase badges for the active verdict |
 | `intel` | Threat Intel | IP Rep signal from last triage (top section, when result exists) + IP enrichment lookup (AbuseIPDB/VT/OTX); clicking a signal IP populates the lookup inline |
 | `safety` | Safety Gates | Live read of all 6 gate states from `/api/config` |
-| `weights` | Signal Weights | Current signal weight configuration |
+| `agent` | Agentic Analysis | In-progress placeholder; makes no backend call |
 | `audit` | Audit Log | VERDICTS sub-tab: SQLite audit log with verdict filter + clear; FEEDBACK sub-tab: FP/TP labels with incident ID filter + clear |
 | `settings` | Settings (gear icon, top-right) | ADTE API Key login (exchanged for an HttpOnly session cookie), Recruiter access panel with one-click passkey fill, LLM Summaries status badge |
 
@@ -439,6 +442,9 @@ The ADTE bearer token is ADTE's own credential — it authenticates the user to 
 - `GET /` — loads the SPA
 - `GET /health` — liveness check
 - `GET /api/examples` — read the 4 bundled incident examples
+- `GET /api/auth-check` — report the current session's role
+
+Public routes that need no key at all: `/`, static files, `/health`, `/version`, `/api/examples`, `/api/mitre/map`, `/api/drill/scenarios`, `POST /api/auth/login`, `POST /api/auth/logout`.
 
 **Cannot call:** Any `/api/triage`, `/api/queue`, `/api/verdicts`, `/api/feedback`, `/api/intel`, or `/api/config` endpoint.
 
@@ -454,13 +460,17 @@ The ADTE bearer token is ADTE's own credential — it authenticates the user to 
 
 **Can call (inherits readonly +):**
 - `POST /api/triage` — run the full triage pipeline
+- `POST /api/triage/batch` — triage up to 25 alerts
+- `POST /api/drill/run`, `POST /api/drill/report` — run and grade an Incident Drill
+- `GET /api/cases`, `GET /api/cases/<case_id>` — correlated cases
+- `GET /api/verdicts/export`, `GET /api/stats/verdicts`, `GET /api/stats/mitre`, `GET /api/stats/feedback`
 - `GET /api/queue` — view the live alert queue
 - `GET /api/verdicts` — read triage audit history
 - `GET /api/feedback` — read feedback history
-- `POST /api/feedback` — submit FP/TP labels (promotes FP IPs to registry)
+- `POST /api/feedback` — submit FP/TP labels (promoting an FP IP to the registry needs senior_analyst)
 - `GET /api/intel` — enrich any IP against live TI sources
 
-**Cannot call:** `GET /api/config` (safety gate config), `DELETE /api/verdicts`, `DELETE /api/feedback`.
+**Cannot call:** `GET /api/config` (safety gate config), `DELETE /api/verdicts`, `DELETE /api/feedback`, `DELETE /api/cases`.
 
 **Use case:** SOC Tier-1 analyst doing daily triage work. Full read/write access to the detection pipeline. No ability to modify system configuration or delete audit records.
 
@@ -473,7 +483,7 @@ The ADTE bearer token is ADTE's own credential — it authenticates the user to 
 **Can call (inherits analyst +):**
 - `GET /api/config` — view safety gate states, key presence and refused placeholder key names, `llm_available` flag
 
-**Cannot call:** `DELETE /api/verdicts`, `DELETE /api/feedback`.
+**Cannot call:** `DELETE /api/verdicts`, `DELETE /api/feedback`, `DELETE /api/cases`.
 
 **Use case:** SOC Tier-2 supervisor or lead analyst. Can review the current safety gate configuration to understand what automated actions are enabled. Cannot delete audit records.
 
@@ -486,6 +496,7 @@ The ADTE bearer token is ADTE's own credential — it authenticates the user to 
 **Can call:** Every endpoint, including:
 - `DELETE /api/verdicts` — clear all verdict audit log rows (irreversible)
 - `DELETE /api/feedback` — clear all analyst feedback rows (irreversible)
+- `DELETE /api/cases` — soft-delete correlated cases
 
 **Use case:** David only. Used for system administration, post-demo cleanup, and development iteration.
 
@@ -643,4 +654,4 @@ and investigate any failures before proceeding.
 
 ---
 
-*Updated 2026-08-18. Reflects codebase state at the live-Sentinel milestone (766 tests).*
+*Last broad revision 2026-08-18 (live-Sentinel milestone). Endpoint table, role lists, frontend views, and test floor updated 2026-12-11.*
