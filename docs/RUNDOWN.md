@@ -646,7 +646,7 @@ pip install -e ".[dev]"
 
 ### Tests Fail or Drop Below the Floor
 
-The project enforces a test-count minimum, stored in `tests/.min_count` (1179 as of 2026-10-24). In CI, `tests/conftest.py` fails the run if fewer tests pass than that. If you see fewer passing tests after any change, something regressed. Run:
+The project enforces a test-count minimum, stored in `tests/.min_count` (1192 as of 2026-12-11). In CI, `tests/conftest.py` fails the run if fewer tests pass than that. If you see fewer passing tests after any change, something regressed. Run:
 ```powershell
 pytest -v --tb=short
 ```
