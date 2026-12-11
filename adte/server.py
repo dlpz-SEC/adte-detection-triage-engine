@@ -59,7 +59,7 @@ from adte.intel.mitre_mapper import (
 from adte.intel.nist_csf import csf_subcategory_table
 from adte.intel.sigma_fp_registry import FPRegistry, add_fp_entry
 import adte.intel.threat_intel as _ti
-from adte.intel.threat_intel import lookup_budget
+from adte.intel.threat_intel import lookup_budget, prefetch_threat_intel
 from adte.models import NormalizedIncident, SentinelIncident
 from adte.simulation.debrief import build_debrief, build_report, report_markdown
 from adte.simulation.generator import NOISE_COUNTS, generate
@@ -984,20 +984,23 @@ def _finalize_output(output: dict[str, Any], incident: NormalizedIncident) -> di
     output["mitre_techniques"] = techniques
     output["mitre_details"] = get_technique_details(techniques, sources)
     output["nist_phase"] = get_nist_phase(output["verdict"])
-    capped = sorted(
-        ip
-        for ip, intel in ((output.get("evidence") or {}).get("threat_intel") or {}).items()
-        if isinstance(intel, dict) and intel.get("source") == "lookup-cap"
-    )
-    if capped:
-        # Present only when the per-alert lookup cap skipped IPs, so every
-        # other alert's output is unchanged.
+    skipped: dict[str, list[str]] = {"lookup-cap": [], "lookup-deadline": []}
+    for ip, intel in ((output.get("evidence") or {}).get("threat_intel") or {}).items():
+        if isinstance(intel, dict) and intel.get("source") in skipped:
+            skipped[intel["source"]].append(ip)
+    if skipped["lookup-cap"] or skipped["lookup-deadline"]:
+        # Present only when the per-alert lookup cap or deadline skipped IPs,
+        # so every other alert's output is unchanged.
+        reasons = []
+        if skipped["lookup-cap"]:
+            reasons.append(f"Per-alert live lookup cap ({_ti.MAX_LIVE_LOOKUPS_PER_ALERT}) reached")
+        if skipped["lookup-deadline"]:
+            reasons.append("Time limit for live lookups reached")
         output["threat_intel_coverage"] = {
             "complete": False,
-            "not_looked_up": capped,
+            "not_looked_up": sorted(skipped["lookup-cap"] + skipped["lookup-deadline"]),
             "reason": (
-                f"Per-alert live lookup cap ({_ti.MAX_LIVE_LOOKUPS_PER_ALERT}) reached: "
-                "these IPs were not checked and count as not malicious."
+                "; ".join(reasons) + ": these IPs were not checked and count as not malicious."
             ),
         }
     return output
@@ -1025,6 +1028,43 @@ def _unsupported_ip_error(incident: NormalizedIncident) -> str | None:
                 "accepts IPv4 addresses only (IPv6 and hostnames are not supported)."
             )
     return None
+
+
+# /api/triage time limits.  The timeout is the response bound: the 504 goes out
+# when it expires, whether or not the pipeline thread has finished.  Live
+# threat-intel lookups stop starting at the earlier lookup deadline, which
+# leaves the rest of the chain (scoring, and the optional Claude narrative)
+# room inside the timeout.  Module-level so tests can shorten them.
+_TRIAGE_TIMEOUT_SECS: float = 30
+_TRIAGE_TI_DEADLINE_SECS: float = 20
+
+
+def _run_with_timeout(fn: Any, timeout: float) -> Any:
+    """Run *fn* in a worker thread and wait at most *timeout* seconds.
+
+    ``with ThreadPoolExecutor(...)`` would wait for the worker on exit, so a
+    timed-out call still held the request until the work finished (a "30 s"
+    triage answered 504 after 37 s).  Here the pool is shut down without
+    waiting: the request returns on time, and a timed-out worker finishes in
+    the background.  It is bounded, because live lookups stop at their
+    deadline and every outbound call carries its own timeout.
+
+    Args:
+        fn: Zero-argument callable to run.
+        timeout: Seconds to wait for its result.
+
+    Returns:
+        Whatever *fn* returns.
+
+    Raises:
+        concurrent.futures.TimeoutError: *fn* did not finish in time.
+        Exception: Whatever *fn* raised.
+    """
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        return pool.submit(fn).result(timeout=timeout)
+    finally:
+        pool.shutdown(wait=False)
 
 
 @app.route("/api/triage", methods=["POST"])
@@ -1110,8 +1150,8 @@ def triage() -> Any:
     if _is_reserved_drill_id(incident.incident_id):
         return jsonify({"error": _DRILL_ID_RESERVED_ERROR}), 422
 
-    # --- Run triage pipeline (30 s hard timeout) ---
-    _TRIAGE_TIMEOUT_SECS = 30
+    # --- Run triage pipeline (hard timeout, see _TRIAGE_TIMEOUT_SECS) ---
+    ti_deadline = time.monotonic() + _TRIAGE_TI_DEADLINE_SECS
     try:
         user_profile = get_user_profile(incident.user)
         fp_registry = FPRegistry.load()
@@ -1125,17 +1165,16 @@ def triage() -> Any:
             engine = TriageEngine(incident, user_profile, fp_registry, cluster_context=cluster_ctx)
             # llm_enrich() populates the advisory llm_enrichment field only —
             # it runs after decide(), so it cannot influence the verdict.
-            with lookup_budget():  # bound live threat-intel calls per alert
-                _prewarm_threat_intel(incident)  # newest IPs first
+            # Bound live threat-intel calls per alert, in count and in time.
+            with lookup_budget(deadline=ti_deadline):
+                _prewarm_threat_intel(incident)  # newest IPs first, in parallel
                 engine.enrich()
             return engine.score().decide().llm_enrich().to_output(use_llm=use_llm)
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _pool:
-            _future = _pool.submit(_run)
-            try:
-                output = _future.result(timeout=_TRIAGE_TIMEOUT_SECS)
-            except concurrent.futures.TimeoutError:
-                return jsonify({"error": f"Triage timed out after {_TRIAGE_TIMEOUT_SECS} s"}), 504
+        try:
+            output = _run_with_timeout(_run, _TRIAGE_TIMEOUT_SECS)
+        except concurrent.futures.TimeoutError:
+            return jsonify({"error": f"Triage timed out after {_TRIAGE_TIMEOUT_SECS:g} s"}), 504
     except Exception as exc:
         _log.error(
             "Triage pipeline failed for incident %s (%s)", incident.incident_id, type(exc).__name__
@@ -1193,6 +1232,7 @@ def _triage_incident(
     *,
     case_db: str | Path,
     log: bool = True,
+    ti_deadline: float | None = None,
 ) -> dict[str, Any]:
     """Score one normalised incident the way a batch element is scored.
 
@@ -1214,6 +1254,8 @@ def _triage_incident(
             defaulted: a default would bind ``DB_PATH`` at import time.
         log: When ``False`` the audit write is skipped (drill re-scoring).
             Peek and ingest still run, so a re-score reproduces the run.
+        ti_deadline: ``time.monotonic()`` value after which no new live
+            threat-intel lookup starts (the run's deadline), or None.
 
     Returns:
         The finalised triage output dict, with ``case`` set to the case blob
@@ -1228,8 +1270,9 @@ def _triage_incident(
     user_profile = get_user_profile(incident.user)
     cluster_ctx = peek_correlation_context(incident, case_db)
     engine = TriageEngine(incident, user_profile, fp_registry, cluster_context=cluster_ctx)
-    with lookup_budget():  # bound live threat-intel calls per alert
-        _prewarm_threat_intel(incident)  # newest IPs first
+    # Bound live threat-intel calls per alert, in count and in time.
+    with lookup_budget(deadline=ti_deadline):
+        _prewarm_threat_intel(incident)  # newest IPs first, in parallel
         engine.enrich()
     output = engine.score().decide().llm_enrich().to_output(use_llm=False)
     output = _finalize_output(output, incident)
@@ -1274,18 +1317,15 @@ def _prewarm_threat_intel(incident: NormalizedIncident) -> None:
     newest first and inside the same budget, puts their results in the
     aggregator cache, where ``enrich()`` reads them back at no cost.
 
+    The lookups run in parallel (``threat_intel.prefetch_threat_intel``), so
+    a cold alert waits about one provider round trip per five IPs, not one per
+    IP.  The budget is still charged newest first, so the same IPs are looked
+    up and the same ones capped as when they ran one at a time.
+
     Args:
         incident: The alert about to be enriched.
     """
-    seen: set[str] = set()
-    for event in reversed(incident.events):
-        ip = event.ip_address
-        if ip and ip not in seen:
-            seen.add(ip)
-            try:
-                _ti.check_threat_intel(ip)
-            except ValueError:
-                pass  # enrich() raises the same error itself
+    prefetch_threat_intel(e.ip_address for e in reversed(incident.events) if e.ip_address)
 
 
 def _extract_batch_items(payload: Any) -> list[Any]:
@@ -1438,7 +1478,9 @@ def triage_batch() -> Any:
                 # Element N sees elements 1..N-1's ingested members, so later
                 # alerts in one batch are boosted by earlier ones (intra-batch
                 # correlation — batch order matters).
-                output = _triage_incident(incident, fp_registry, case_db=DB_PATH)
+                output = _triage_incident(
+                    incident, fp_registry, case_db=DB_PATH, ti_deadline=deadline
+                )
             except Exception as exc:
                 _log.error("Batch triage failed for element %d (%s)", i, type(exc).__name__)
                 results.append(
@@ -1452,12 +1494,10 @@ def triage_batch() -> Any:
             results.append({"index": i, "ok": True, **output})
         return results
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _pool:
-        _future = _pool.submit(_run_batch)
-        try:
-            results = _future.result(timeout=_BATCH_DEADLINE_SECS + 10)
-        except concurrent.futures.TimeoutError:
-            return jsonify({"error": f"Batch triage timed out after {_BATCH_DEADLINE_SECS} s"}), 504
+    try:
+        results = _run_with_timeout(_run_batch, _BATCH_DEADLINE_SECS + 10)
+    except concurrent.futures.TimeoutError:
+        return jsonify({"error": f"Batch triage timed out after {_BATCH_DEADLINE_SECS:g} s"}), 504
 
     succeeded = sum(1 for r in results if r.get("ok"))
     return jsonify(
@@ -1511,7 +1551,9 @@ def _run_drill(run: DrillRun, *, log: bool) -> tuple[list[dict[str, Any]], list[
                 )
                 continue
             try:
-                output = _triage_incident(incident, fp_registry, case_db=case_db, log=log)
+                output = _triage_incident(
+                    incident, fp_registry, case_db=case_db, log=log, ti_deadline=deadline
+                )
             except Exception as exc:
                 _log.error("Drill triage failed for element %d (%s)", i, type(exc).__name__)
                 results.append({"index": i, "ok": False, "error": "Triage pipeline error"})

@@ -18,6 +18,7 @@ decisions.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from datetime import datetime, timezone
 from typing import Literal
@@ -112,6 +113,31 @@ class VirusTotalClient:
     # VirusTotalClient objects are ever created they compete on the same
     # rate-limit window, which is the correct conservative behaviour.
     _last_call_time: float = 0.0
+    # Guards the check-and-claim of the window above.  Parallel lookups
+    # (threat_intel.prefetch_threat_intel) would otherwise all see the window
+    # open at once and each send a request, past VirusTotal's 4/min limit.
+    _window_lock: threading.Lock = threading.Lock()
+
+    @classmethod
+    def _claim_window(cls, rate_limit_sleep: float) -> bool:
+        """Claim the shared rate-limit window for one call, if it is open.
+
+        Check and claim happen under one lock, so of several threads that
+        find the window open at the same moment exactly one gets it; the
+        rest abstain.  The claim stamps the call's start, and the caller
+        stamps its end too, so the spacing is never shorter than before.
+
+        Args:
+            rate_limit_sleep: The configured inter-request spacing.
+
+        Returns:
+            ``True`` if the caller may send its request now.
+        """
+        with cls._window_lock:
+            if cls._throttled(rate_limit_sleep):
+                return False
+            cls._last_call_time = time.time()
+            return True
 
     @classmethod
     def _throttled(cls, rate_limit_sleep: float) -> bool:
@@ -176,7 +202,7 @@ class VirusTotalClient:
         # worker instead).  A skipped lookup
         # is a "-error" source, which the aggregator excludes from the
         # average, so VirusTotal simply abstains for this observable.
-        if self._throttled(self._rate_limit_sleep):
+        if not self._claim_window(self._rate_limit_sleep):
             _log.info("VirusTotalClient: rate-limit window open, skipping %s", ip)
             return _neutral(ip)
 
@@ -243,7 +269,7 @@ class VirusTotalClient:
         # Rate-limit window still closed → SKIP, never sleep (see check()).
         # The embedded Wazuh/VirusTotal verdict is preferred anyway, so a
         # skipped hash lookup only affects alerts that carry no verdict.
-        if self._throttled(self._rate_limit_sleep):
+        if not self._claim_window(self._rate_limit_sleep):
             _log.info("VirusTotalClient: rate-limit window open, skipping hash %s", file_hash)
             return _neutral_hash(file_hash, hash_type)
 
