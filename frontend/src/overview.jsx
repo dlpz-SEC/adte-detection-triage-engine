@@ -51,7 +51,7 @@ const LIVE_SOURCES = [
   { name: 'Wazuh / OpenSearch', badge: 'FLAGSHIP SIEM', tone: 'var(--low)',
     body: 'Live Indexer ingestion (lab-local), plus the FIM + VirusTotal active-response malware pipeline: Wazuh detects and executes on its own authority, ADTE triages and correlates. Raw Wazuh alert JSON also pastes straight into the console.' },
   { name: 'Microsoft Sentinel', badge: 'LIVE ADAPTER', tone: 'var(--accent)',
-    body: 'OAuth2 client-credentials against a least-privilege reader app registration, strict GUID validation, and a KQL join of SecurityIncident to SecurityAlert over the Log Analytics Query API — entities mapped into the normalized schema. Proven against a real workspace: the first live incident was fetched and triaged end-to-end on 2026-08-18, and the wire contract is locked by a sanitized real-capture fixture in the test suite.' },
+    body: 'OAuth2 client-credentials for an app registration holding the Log Analytics Reader role, strict GUID validation, and a KQL join of SecurityIncident to SecurityAlert over the Log Analytics Query API — entities mapped into the normalized schema. Proven against a real workspace: the first live incident was fetched and triaged end-to-end on 2026-08-18, and the wire contract is locked by a sanitized real-capture fixture in the test suite.' },
   { name: 'Hosted demo mode', badge: 'THIS DEPLOYMENT', tone: 'var(--medium)',
     body: 'This deployment ships zero SIEM or Azure credentials by design — the queue degrades to a deterministic 8-alert demo seed served through the same adapters and scoring path. Live pulls run where the credentials live: locally, against the lab.' },
 ];
@@ -94,7 +94,7 @@ const VIEW_CARDS = [
     desc: 'Read-only display of the six reserved execution gates — kill switch, dry run, allowlists. ADTE is triage-only today; the gates exist for a future that must be explicitly enabled.' },
   { action: 'view:audit', label: 'Audit Log', auth: 'ANALYST LOGIN',
     icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z',
-    desc: 'Triage History and Analyst Feedback tabs: the NIST 800-61 non-repudiation trail. Deletes are soft, preserving forensics.' },
+    desc: 'Triage History and Analyst Feedback tabs: the incident audit trail. Deletes are soft, so rows are preserved for forensics.' },
   { action: 'view:agent', label: 'Agentic Analysis', auth: null, badge: 'IN PROGRESS',
     icon: 'M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z',
     desc: 'Placeholder for natural-language querying and autonomous investigation. Honestly labeled: in progress, not shipped.' },
@@ -474,7 +474,7 @@ function HowToStrip() {
         ))}
       </div>
       <div className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)', marginTop: 12, letterSpacing: '0.04em' }}>
-        PREFER A TERMINAL? git clone → pip install . → python -m adte triage --file examples/incident_account_takeover_tor_exfil.json — the CLI needs no key.
+        PREFER A TERMINAL? git clone → pip install . → python -m adte triage --input examples/incident_account_takeover_tor_exfil.json; the CLI needs no key.
       </div>
     </div>
   );
