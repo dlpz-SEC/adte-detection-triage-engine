@@ -85,14 +85,17 @@ import OverviewPage from './overview.jsx';
 
     // All four bundled scenarios /api/examples serves, severity-ordered.
     const EXAMPLE_KEYS = ['critical', 'high_risk', 'medium_risk', 'low_risk'];
-    const EXAMPLE_DISPLAY = { critical: 'CRITICAL', high_risk: 'HIGH RISK', medium_risk: 'MEDIUM RISK', low_risk: 'LOW RISK' };
+    // Tile badges show the verdict each scenario actually produces. The engine
+    // has three verdicts; the 'critical' scenario scores 99 and lands HIGH RISK,
+    // so a "CRITICAL" badge here promised a verdict that never appears.
+    const EXAMPLE_DISPLAY = { critical: 'HIGH RISK', high_risk: 'HIGH RISK', medium_risk: 'MEDIUM RISK', low_risk: 'LOW RISK' };
     const EXAMPLE_DESCRIPTIONS = {
       critical:    'CEO account takeover — Tor exit + data exfiltration',
       high_risk:   'Impossible travel + MFA fatigue',
       medium_risk: 'Ambiguous — needs human review',
       low_risk:    'Benign VPN travel',
     };
-    const EXAMPLE_BADGE_CLASS = { critical: 'badge-critical', high_risk: 'badge-high', medium_risk: 'badge-medium', low_risk: 'badge-low' };
+    const EXAMPLE_BADGE_CLASS = { critical: 'badge-high', high_risk: 'badge-high', medium_risk: 'badge-medium', low_risk: 'badge-low' };
 
     // Public demo passkey — deliberately embedded so a recruiter can try the live
     // deployment without being provisioned a key. It is its OWN credential
@@ -132,7 +135,9 @@ import OverviewPage from './overview.jsx';
         { key: 'signals', label: 'Signals', action: 'view:signals', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z' },
         { key: 'mitre-nist', label: 'MITRE / NIST', action: 'view:mitre', icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z' },
         { key: 'threat-intel', label: 'Threat Intel', action: 'view:intel', icon: 'M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z' },
-        { key: 'agent-view', label: 'Agentic Analysis', action: 'view:agent', badge: 'IN PROGRESS', icon: 'M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z' },
+        // Hidden from the nav (roadmap decision, 2026-12-14): the view is a
+        // placeholder. AgentView and the 'view:agent' route stay in place.
+        { key: 'agent-view', label: 'Agentic Analysis', action: 'view:agent', badge: 'IN PROGRESS', hidden: true, icon: 'M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z' },
       ]},
       { section: 'SYSTEM', items: [
         { key: 'safety-gates', label: 'Safety Gates', action: 'view:safety', icon: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z' },
@@ -333,13 +338,14 @@ import OverviewPage from './overview.jsx';
                 }}>
                   {group.section}
                 </div>
-                {group.items.map(item => (
+                {group.items.filter(item => !item.hidden).map(item => (
                   <button
                     key={item.key}
                     type="button"
                     className={`nav-item ${activeKey === item.key ? 'active' : ''}`}
                     onClick={() => onNav(item.action)}
                     title={collapsed ? item.label : ''}
+                    aria-current={activeKey === item.key ? 'page' : undefined}
                   >
                     <NavIcon path={item.icon} />
                     <span className="nav-label" style={{ flex: 1 }}>{item.label}</span>
@@ -386,8 +392,11 @@ import OverviewPage from './overview.jsx';
               }} />
             )}
             <button
+              type="button"
+              className="sidebar-collapse-btn"
               onClick={onToggleCollapse}
               title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               style={{
                 width: collapsed ? 36 : '100%',
                 height: 28, padding: 0,
@@ -414,9 +423,11 @@ import OverviewPage from './overview.jsx';
     function ViewIntro({ description, actions }) {
       if (!description && !actions) return null;
       return (
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 20 }}>
+        // flexWrap: on a phone the actions drop below the description instead
+        // of squeezing it into a one-word-wide column.
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, marginBottom: 20, flexWrap: 'wrap' }}>
           {description && (
-            <p style={{ fontSize: 'var(--fs-body)', color: 'var(--text-muted)', lineHeight: 1.6, maxWidth: 720, margin: 0 }}>
+            <p style={{ fontSize: 'var(--fs-body)', color: 'var(--text-muted)', lineHeight: 1.6, maxWidth: 720, margin: 0, flex: '1 1 260px' }}>
               {description}
             </p>
           )}
@@ -467,7 +478,7 @@ import OverviewPage from './overview.jsx';
             {title}
           </div>
           {hint && (
-            <div style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-body)', marginTop: 8, opacity: 0.6, maxWidth: 460, marginLeft: 'auto', marginRight: 'auto', lineHeight: 1.6 }}>
+            <div style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-body)', marginTop: 8, maxWidth: 460, marginLeft: 'auto', marginRight: 'auto', lineHeight: 1.6 }}>
               {hint}
             </div>
           )}
@@ -562,17 +573,18 @@ import OverviewPage from './overview.jsx';
       );
     }
 
-    // size="sm" drops the " RISK" suffix so the badge survives narrow table
-    // columns (110px verdict cells clipped "MEDIUM RISK").
+    // One verdict vocabulary everywhere: the badge always reads the full label
+    // ("MEDIUM RISK"), so the same verdict never appears as two different words.
+    // size="sm" only tightens the padding; table verdict columns are sized to
+    // fit the longest label (120px) instead of truncating it.
     function VerdictBadge({ verdict, riskScore, size }) {
       const display = getDisplayVerdict(verdict);
       const cls = VERDICT_BADGE_CLASS[display] || 'badge-low';
       const full = VERDICT_LABEL[display] || display;
       return (
         <span className={`badge ${cls}`}
-          style={size === 'sm' ? { fontSize: 'var(--fs-caption)', padding: '3px 8px' } : { fontSize: 'var(--fs-caption)', padding: '4px 12px' }}
-          title={size === 'sm' ? full : undefined}>
-          {size === 'sm' ? full.replace(' RISK', '') : full}
+          style={{ fontSize: 'var(--fs-caption)', padding: size === 'sm' ? '3px 6px' : '4px 12px', whiteSpace: 'nowrap', justifySelf: 'start', letterSpacing: size === 'sm' ? '0.06em' : undefined }}>
+          {full}
         </span>
       );
     }
@@ -946,7 +958,7 @@ import OverviewPage from './overview.jsx';
       return (
         <div className="panel animate-in">
           <div className="panel-header">Verdict Distribution</div>
-          <div className="panel-body" style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div className="panel-body" style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
             {loading && rows === null ? (
               <>
                 <div className="skeleton" style={{ width: 120, height: 120, borderRadius: '50%', flexShrink: 0 }} />
@@ -958,10 +970,12 @@ import OverviewPage from './overview.jsx';
               </>
             ) : (
               <>
-                <div style={{ width: 120, height: 120 }}>
+                {/* Chart.js sizes a responsive canvas from a relatively
+                    positioned parent; flexShrink 0 stops it being squeezed. */}
+                <div style={{ position: 'relative', width: 120, height: 120, flexShrink: 0 }}>
                   <canvas ref={canvasRef} />
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 120px', minWidth: 0 }}>
                   {[
                     { label: 'High Risk',   sublabel: 'high_risk',   color: 'var(--high)',   count: counts.high },
                     { label: 'Medium Risk', sublabel: 'medium_risk', color: 'var(--medium)', count: counts.medium },
@@ -1161,7 +1175,7 @@ import OverviewPage from './overview.jsx';
           {caseInfo && (
             <div className="panel" style={{ marginTop: 12, borderLeft: `3px solid ${caseInfo.escalated ? 'var(--high)' : 'var(--accent)'}` }}>
               <div className="panel-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span className="mono">{caseInfo.case_id}</span>
+                <span className="mono case-id">{caseInfo.case_id}</span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   {caseInfo.escalated && <span className="badge badge-high" style={{ fontSize: 'var(--fs-micro)' }}>ESCALATED</span>}
                   <VerdictBadge verdict={caseInfo.case_verdict} riskScore={caseInfo.case_score} />
@@ -1211,7 +1225,7 @@ import OverviewPage from './overview.jsx';
           })()}
           <div style={{ marginTop: 16 }}>
             <div className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)', letterSpacing: '0.08em', marginBottom: 10 }}>SIGNAL BREAKDOWN</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+            <div className="signal-grid">
               {SIGNAL_ORDER.map(name => {
                 const s = signalSummary[name];
                 return s ? <SignalCard key={name} name={name} signal={s} verdict={result.verdict} /> : null;
@@ -1351,7 +1365,7 @@ import OverviewPage from './overview.jsx';
 
       const handleRefresh = () => load(hours, limit, minLevel);
 
-      const colTemplate = '80px 130px 1fr 110px 70px 110px 80px';
+      const colTemplate = '80px 130px 1fr 120px 70px 120px 70px';
       const headers = [
         { key: 'timestamp', label: 'Time' },
         { key: 'incident_id', label: 'Incident ID' },
@@ -1412,7 +1426,8 @@ import OverviewPage from './overview.jsx';
           {sourceBanner}
           <StatCards rows={rows} loading={loading} />
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 20 }}>
+          {/* Two charts side by side when there is room; stacked on a phone. */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 12, marginBottom: 20 }}>
             <VerdictDonut rows={rows} loading={loading} />
             <Sparkline rows={rows} />
           </div>
@@ -1454,7 +1469,7 @@ import OverviewPage from './overview.jsx';
           )}
 
           {!loading && rows && rows.length > 0 && (
-            <div className="data-table">
+            <div className="data-table data-table--scroll">
               <div className="data-table-header" style={{ gridTemplateColumns: colTemplate }}>
                 {headers.map(h => (
                   <span key={h.key} onClick={() => handleSort(h.key)} style={{ cursor: 'pointer' }}>
@@ -1530,7 +1545,7 @@ import OverviewPage from './overview.jsx';
               </div>
             </div>
           )}
-          <div className="data-table">
+          <div className="data-table data-table--scroll">
             <div className="data-table-header" style={{ gridTemplateColumns: colTemplate }}>
               <span>#</span><span>INCIDENT</span><span>USER</span><span>RISK</span><span>VERDICT</span><span>CASE</span>
             </div>
@@ -1637,7 +1652,7 @@ import OverviewPage from './overview.jsx';
         return () => { stale = true; };
       }, [expandedId]);
 
-      const colTemplate = '1.3fr 60px 1.4fr 90px 110px 56px 120px';
+      const colTemplate = '1.3fr 60px 1.4fr 90px 120px 56px 150px 64px';
       return (
         <div className="view">
           <ViewIntro
@@ -1655,9 +1670,9 @@ import OverviewPage from './overview.jsx';
               hint="Run triage on related alerts — same source IP, user, or file hash within the window — and they will group here." />
           )}
           {!error && rows && rows.length > 0 && (
-            <div className="data-table">
+            <div className="data-table data-table--scroll">
               <div className="data-table-header" style={{ gridTemplateColumns: colTemplate }}>
-                <span>CASE</span><span>ALERTS</span><span>ENTITIES</span><span>RISK</span><span>VERDICT</span><span>CHAIN</span><span>LAST ACTIVITY</span>
+                <span>CASE</span><span>ALERTS</span><span>ENTITIES</span><span>RISK</span><span>VERDICT</span><span>CHAIN</span><span>LAST ACTIVITY</span><span>STATUS</span>
               </div>
               {rows.map(c => {
                 const expanded = expandedId === c.case_id;
@@ -1666,7 +1681,7 @@ import OverviewPage from './overview.jsx';
                   <div key={c.case_id}>
                     <div className="data-table-row" style={{ gridTemplateColumns: colTemplate, background: expanded ? 'var(--accent-dim)' : undefined }}
                       onClick={() => setExpandedId(expanded ? null : c.case_id)} title={expanded ? 'Collapse' : 'Expand case detail'}>
-                      <span className="mono" style={{ fontSize: 'var(--fs-small)', color: expanded ? 'var(--accent)' : 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span className="mono case-id" style={{ fontSize: 'var(--fs-small)', color: expanded ? 'var(--accent)' : 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {c.case_id}{c.escalated && <span style={{ color: 'var(--high)', marginLeft: 6 }} title="Escalated by correlation">▲</span>}
                       </span>
                       <span className="mono" style={{ fontSize: 'var(--fs-small)', color: 'var(--text-secondary)' }}>{c.alert_count}</span>
@@ -1685,9 +1700,13 @@ import OverviewPage from './overview.jsx';
                         title={c.kill_chain?.detected ? c.kill_chain.tactics_in_order.join(' → ') : 'No kill-chain progression'}>
                         {c.kill_chain?.detected ? '⛓ ✓' : '—'}
                       </span>
-                      <span className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)' }}>
+                      <span className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
                         {(c.last_activity || '').slice(0, 19).replace('T', ' ')}
-                        {c.status === 'open' && <span className="badge badge-low" style={{ marginLeft: 6, fontSize: 'var(--fs-micro)' }}>OPEN</span>}
+                      </span>
+                      <span>
+                        <span className={`badge ${c.status === 'open' ? 'badge-accent' : 'badge-low'}`} style={{ fontSize: 'var(--fs-micro)' }}>
+                          {(c.status || '').toUpperCase() || '—'}
+                        </span>
                       </span>
                     </div>
                     {expanded && !detail && (
@@ -1701,7 +1720,7 @@ import OverviewPage from './overview.jsx';
                     {expanded && detail && detail.case_id === c.case_id && (
                       <div style={{ padding: '10px 16px 14px', borderBottom: '1px solid var(--border)' }}>
                         <div className="inset-panel" style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                          <div className="micro-label">{c.case_id} · DETAIL</div>
+                          <div className="micro-label"><span className="case-id">{c.case_id}</span> · DETAIL</div>
                           {detail.kill_chain?.detected && <TacticChips tactics={detail.kill_chain.tactics_in_order} />}
                           <div>
                             <div className="micro-label" style={{ marginBottom: 6 }}>ESCALATION RATIONALE</div>
@@ -1719,17 +1738,20 @@ import OverviewPage from './overview.jsx';
                               MEMBER ALERTS ({(detail.members || []).length})
                             </div>
                             {(detail.members || []).map((m, i) => (
-                              <div key={i} style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1.4fr 60px 90px', gap: 8, alignItems: 'center', fontSize: 'var(--fs-small)', color: 'var(--text-secondary)', padding: '3px 0' }}>
+                              <div key={i} style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1.4fr 60px 120px', gap: 8, alignItems: 'center', fontSize: 'var(--fs-small)', color: 'var(--text-secondary)', padding: '3px 0' }}>
                                 <span className="mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.incident_id}</span>
                                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.user || '—'}</span>
-                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.rule_name || ''}>
-                                  {(m.ips || []).map(ip => (
-                                    <InlineLink key={ip} mono style={{ marginRight: 6 }}
-                                      onClick={() => onGoIntel && onGoIntel(ip)} title={`Look up ${ip} in Threat Intel`}>
-                                      {ip}
-                                    </InlineLink>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={[...(m.ips || []), m.rule_name].filter(Boolean).join(', ')}>
+                                  {(m.ips || []).map((ip, j) => (
+                                    <React.Fragment key={ip}>
+                                      {j > 0 && <span style={{ color: 'var(--text-muted)' }}>, </span>}
+                                      <InlineLink mono
+                                        onClick={() => onGoIntel && onGoIntel(ip)} title={`Look up ${ip} in Threat Intel`}>
+                                        {ip}
+                                      </InlineLink>
+                                    </React.Fragment>
                                   ))}
-                                  {m.rule_name || ''}
+                                  {m.rule_name && <span style={{ color: 'var(--text-muted)' }}>{(m.ips || []).length ? ' · ' : ''}{m.rule_name}</span>}
                                 </span>
                                 <span className="mono" style={{ color: VERDICT_COLOR[m.verdict], fontWeight: 600 }}>{Math.round(m.risk_score)}</span>
                                 <VerdictBadge verdict={m.verdict} riskScore={m.risk_score} size="sm" />
@@ -1747,7 +1769,9 @@ import OverviewPage from './overview.jsx';
               })}
             </div>
           )}
-          <LegendFooter hints={['Click a row to expand its detail', 'Click an IP to enrich it']} />
+          {rows && rows.length > 0 && (
+            <LegendFooter hints={['Click a row to expand its detail', 'Click an IP to enrich it']} />
+          )}
         </div>
       );
     }
@@ -1766,7 +1790,7 @@ import OverviewPage from './overview.jsx';
         <div className="view">
           <ViewIntro description={result
             ? 'Live scores from the last triage run, over the full signal reference.'
-            : 'No triage run yet — showing signal reference data.'} />
+            : 'What each signal detects, with its ATT&CK technique, CSF 2.0 subcategory and an example.'} />
           {!result && <NoResultBanner onGoTriage={onGoTriage} />}
 
           {SIGNAL_ORDER.map((name, idx) => {
@@ -2374,6 +2398,7 @@ import OverviewPage from './overview.jsx';
 
       return (
         <div className="view view--narrow">
+          <ViewIntro description="Check an IPv4 address's reputation. Any IP link in the queue, a case or a triage result opens here and runs the lookup for you." />
           {/* IP Reputation Signal — from last triage */}
           {result && (
             <>
@@ -2502,6 +2527,11 @@ import OverviewPage from './overview.jsx';
                 );
               })()}
             </div>
+          )}
+
+          {!result && !intelResult && !intelError && !intelLoading && intelHistory.length === 0 && (
+            <EmptyState title="No lookups yet"
+              hint="Try 198.51.100.23. Documentation addresses like it always answer from the built-in sample data, so they use no provider quota." />
           )}
 
           {intelHistory.length > 0 && (
@@ -2935,7 +2965,7 @@ import OverviewPage from './overview.jsx';
           })()}
 
           {!loading && !error && rows && rows.length > 0 && (
-            <div className="data-table">
+            <div className="data-table data-table--scroll">
               {/* Headers are labels, not links — deep links live in the strip
                   above and in the badges below. */}
               <div className="data-table-header" style={{ gridTemplateColumns: colTemplate }}>
@@ -3128,7 +3158,7 @@ import OverviewPage from './overview.jsx';
                 : 'Label a triage result TRUE or FALSE POSITIVE and it lands here.'} />
           )}
           {!loading && !error && visibleRows && visibleRows.length > 0 && (
-            <div className="data-table">
+            <div className="data-table data-table--scroll">
               <div className="data-table-header" style={{ gridTemplateColumns: colTemplate }}>
                 {['Submitted At', 'Incident ID', 'Label', 'IP'].map(h => <span key={h}>{h}</span>)}
               </div>
@@ -3263,6 +3293,8 @@ import OverviewPage from './overview.jsx';
                   <div style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)', marginBottom: 10 }}>
                     The passkey is exchanged for an HttpOnly session cookie — it is never stored in the browser after login.
                   </div>
+                  <button className="btn btn-primary" onClick={handleLogin} disabled={!adteApiKey.trim()}
+                    style={{ marginBottom: keyStatus === 'invalid' ? 10 : 0 }}>Log In</button>
                   {keyStatus === 'invalid' && (
                     <div style={{ fontSize: 'var(--fs-caption)', color: 'var(--high)', marginBottom: 8, fontWeight: 600 }}>
                       Passkey not recognised — check it matches an <code>ADTE_API_KEY_*</code> value in your <code>.env</code>.
@@ -3273,11 +3305,6 @@ import OverviewPage from './overview.jsx';
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            {!isLoggedIn && (
-              <button className="btn btn-primary" onClick={handleLogin} disabled={!adteApiKey.trim()}>Log In</button>
-            )}
-          </div>
 
           {!isLoggedIn && (
             <div className="panel" style={{ marginTop: 16, borderLeft: '3px solid var(--accent)' }}>
