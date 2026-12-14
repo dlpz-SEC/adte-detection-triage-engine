@@ -1040,3 +1040,12 @@ Project CLAUDE.md called `ADTE_WAZUH_*` "useless on Railway" (the indexer is VM-
 about reachability; all four were set there and were in the 2026-10-21 exposed set, while
 `ADTE_ABUSEIPDB_KEY`, which the notes said was set, did not appear. Only David's paste of the
 Railway Variables page showed both.
+
+### 2026-12-11 — A Railway redeploy of an unchanged commit shows up as statuses, not a new deployment
+
+**Rule:** to rule out deploys in a time window from GitHub's record of Railway deploys, read each
+deployment's **statuses**, not only `created_at`. Railway's GitHub app creates one deployment
+per commit; redeploying the same commit (a variable edit, the Redeploy button) adds new
+`in_progress`/`success` statuses to that existing deployment. Shown on 2026-12-11: the Volume
+change and a manual redeploy of `9f66cc9` both added statuses at 08:42 and 08:46 UTC and created
+no deployment. Hunt check 13 rests on the 10-17 deployment having no status in the window.
