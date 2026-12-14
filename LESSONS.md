@@ -961,6 +961,75 @@ Back link up and after pressing Back, and both read clean. With NO Back link and
 the same rules made the title paint over the session counter, where HEAD had let it wrap. Only the
 adversarial review caught it, by building the header markup and measuring the states I skipped.
 
+---
+
+### 2026-10-05 — In a parent worktree, a module new in the change resolves to the main tree
+
+**Rule:** When proving new tests fail on the parent commit in a throwaway worktree, any module the
+change ADDS still imports there: the venv's editable install (`_EditableFinder` on
+`sys.meta_path`) maps it to the main tree's copy, even though pytest's `pythonpath = ["."]` wins
+for every module both trees have. Tests of a new module can therefore falsely PASS on the parent.
+Run the parent check with the finder removed, and remember `sys.meta_path` holds finder CLASSES,
+so filter on the class itself, not `type(f)`:
+`sys.meta_path[:] = [f for f in sys.meta_path if "editable" not in getattr(f, "__module__", "").lower()]`.
+
+Phase 4's parent run reported a catalogue test as passing at a commit where `adte/simulation`
+did not exist; `importlib.util.find_spec("adte.simulation")` pointed at the main tree. A first
+filter on `type(f).__name__` removed nothing, because every entry's type was `type`. Extends the
+`parity_probe.py` PYTHONPATH trap: same mechanism, now through pytest.
+
+---
+
+### 2026-10-05 — To commit part of a file that also holds other work, build the commit in a worktree
+
+**Rule:** When a commit must take only some changes to a file whose working copy also carries
+unrelated uncommitted work, build that commit's version in a clean worktree, prove it there (full
+suite, parent check), then `git apply --cached` the worktree's diff in the main repo and confirm
+every staged blob equals the proven file (`git show :path` against the worktree copy) before
+committing. Interactive `git add -p` is unavailable here, and hand-staging hunks commits something
+nobody tested.
+
+Used twice this session: the two threat-intel commits each touched `server.py`, which also held
+the uncommitted Phase 4 drill routes. Both commits went in byte-identical to the trees that passed.
+
+---
+
+### 2026-10-05 — A cap on an ordered loop decides which end gets dropped; choose it on purpose
+
+**Rule:** When you bound work done in a loop (a lookup budget, a batch cap, a page limit), state
+which items fall past the bound and check that it is the end you can afford to lose. Data
+usually arrives oldest first, so a plain count cap silently drops the newest items, which in an
+incident are the late, decisive stage.
+
+The per-alert threat-intel cap (25 live IPs) charged the budget in `enrich()`'s event order.
+Sentinel incidents are stored oldest first, so a 26-alert incident left its last IP, the only bad
+one, unchecked and fell from medium_risk 61 to low_risk 17. Fix: look IPs up newest first inside
+the same budget before `enrich()` runs (`_prewarm_threat_intel`), and mark capped alerts
+(`threat_intel_coverage`). The adversarial review found it; my own tests had only counted calls.
+
+---
+
+### 2026-10-15 — A rate limit inside an auth decorator never sees a failed login
+
+**Rule:** On every route, `@limiter.limit` goes directly under `@app.route`, outside
+`@require_role`. flask-limiter checks a decorated limit only when its own wrapper runs, not in its
+`before_request` middleware, so a role check listed above it answers 401 first and the request is
+never counted. Pin the order with a structural test: decorator order is invisible in review, and
+a new route copies whatever its neighbour does.
+
+All 17 limited routes had `@require_role` on top, and the uncommitted drill routes had already
+copied it. The 2026-09-27 audit saw 14 bad-key POSTs to `/api/triage` (10/minute) all get 401,
+none 429. It survived because no test had run an enforced role check with the limiter on: the
+conftest disables the limiter, and `TESTING` bypasses RBAC. The same check found two siblings:
+`/api/auth/login` and `/api/auth-check` had no limit at all, so a bad `X-ADTE-Key` on
+`/api/auth-check` was an unlimited key oracle (100 x 401). `tests/test_rate_limits.py` walks each
+view's `__wrapped__` chain by code object, not by attribute, because `functools.wraps` copies
+`__dict__` outward and blurs which layer is which. The fix was run under flask-limiter 4.1.1 (the
+local `.venv`) and 3.12, which is what `pyproject.toml`'s `<4.0` resolves on Railway: the local
+venv is not what production installs. Fixed in `cae2ea0`.
+
+---
+
 ### 2026-10-23 — An exposure inventory comes from the platform's variable list, not the repo's notes
 
 **Rule:** When a host may have leaked its environment, list the variables from the host's own
