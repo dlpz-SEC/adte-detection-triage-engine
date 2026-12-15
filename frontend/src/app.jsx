@@ -872,7 +872,10 @@ import OverviewPage from './overview.jsx';
     /* Stat Cards                                                           */
     /* ------------------------------------------------------------------ */
 
-    function StatCards({ rows, loading }) {
+    // With onPick, each card is a <button> that sets (or clears) the queue's
+    // verdict filter. Counts always cover every loaded row, never the
+    // filtered subset, so the cards keep answering "what came in".
+    function StatCards({ rows, loading, onPick, active }) {
       const high   = rows ? rows.filter(r => r.verdict === 'high_risk').length   : 0;
       const medium = rows ? rows.filter(r => r.verdict === 'medium_risk').length : 0;
       const low    = rows ? rows.filter(r => r.verdict === 'low_risk').length    : 0;
@@ -885,15 +888,87 @@ import OverviewPage from './overview.jsx';
 
       return (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12, marginBottom: 20 }}>
-          {cards.map((card, i) => (
-            <div key={card.label} className="stat-card animate-in" style={{ borderLeft: `4px solid ${card.color}` }}>
-              <div className="stat-label">{card.label}</div>
-              {loading && rows === null
-                ? <div className="skeleton" style={{ height: 32, width: '60%', margin: '4px 0' }} />
-                : <div className="stat-value" style={{ color: card.color }}>{card.value}</div>
-              }
-            </div>
-          ))}
+          {cards.map(card => {
+            const isActive = active === card.sublabel;
+            const body = (
+              <>
+                <div className="stat-label">{card.label}</div>
+                {loading && rows === null
+                  ? <div className="skeleton" style={{ height: 32, width: '60%', margin: '4px 0' }} />
+                  : <div className="stat-value" style={{ color: card.color }}>{card.value}</div>
+                }
+              </>
+            );
+            if (!onPick) {
+              return <div key={card.label} className="stat-card animate-in" style={{ borderLeft: `4px solid ${card.color}` }}>{body}</div>;
+            }
+            return (
+              <button key={card.label} type="button" className="stat-card stat-card--button animate-in"
+                aria-pressed={isActive}
+                title={isActive ? `Clear the ${card.label} filter` : `Show only ${card.label} alerts`}
+                onClick={() => onPick(card.sublabel)}
+                style={{ borderLeft: `4px solid ${card.color}`, outline: isActive ? `2px solid ${card.color}` : undefined }}>
+                {body}
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Queue filters                                                        */
+    /* ------------------------------------------------------------------ */
+
+    // One entry per filterable field: the chip label and how a row matches.
+    // Active filters combine with AND: a row shows only if every one matches.
+    const QUEUE_FILTERS = {
+      verdict:      { label: 'Verdict', show: v => VERDICT_LABEL[v] || v, match: (row, v) => row.verdict === v },
+      user:         { label: 'User',    match: (row, v) => row.user === v },
+      source_ip:    { label: 'IP',      match: (row, v) => row.source_ip === v },
+      top_signal:   { label: 'Signal',  match: (row, v) => row.top_signal === v },
+      mitre_tactic: { label: 'Tactic',  match: (row, v) => row.mitre_tactic === v },
+      country:      { label: 'Country', match: (row, v) => rowCountries(row).includes(v) },
+    };
+
+    // Distinct non-blank ISO country codes across a queue row's events.
+    function rowCountries(row) {
+      const events = (row && row.incident_json && Array.isArray(row.incident_json.events)) ? row.incident_json.events : [];
+      const out = [];
+      for (const ev of events) {
+        const c = ev && ev.location && ev.location.country;
+        if (c && !out.includes(c)) out.push(c);
+      }
+      return out;
+    }
+
+    function applyQueueFilters(rows, filters) {
+      const active = Object.entries(filters).filter(([k, v]) => v != null && v !== '' && QUEUE_FILTERS[k]);
+      if (active.length === 0) return rows;
+      return rows.filter(row => active.every(([k, v]) => QUEUE_FILTERS[k].match(row, v)));
+    }
+
+    function FilterChips({ filters, onRemove, onClear, shown, total }) {
+      const active = Object.entries(filters).filter(([k, v]) => v != null && v !== '' && QUEUE_FILTERS[k]);
+      if (active.length === 0) return null;
+      return (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          <span className="micro-label">FILTERS</span>
+          {active.map(([k, v]) => {
+            const def = QUEUE_FILTERS[k];
+            const text = def.show ? def.show(v) : v;
+            return (
+              <button key={k} type="button" className="pill active" onClick={() => onRemove(k)}
+                title={`Remove the ${def.label} filter`} aria-label={`Remove filter ${def.label}: ${text}`}>
+                {def.label}: {text} <span aria-hidden="true">×</span>
+              </button>
+            );
+          })}
+          <button type="button" className="link" onClick={onClear}
+            style={{ background: 'none', border: 'none', padding: 0, fontSize: 'var(--fs-caption)' }}>Clear all</button>
+          <span className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)' }}>
+            Showing {shown} of {total} loaded{active.length > 1 ? ' · filters combine (AND)' : ''}
+          </span>
         </div>
       );
     }
@@ -1306,6 +1381,23 @@ import OverviewPage from './overview.jsx';
       const [authError, setAuthError] = useState(null);
       const [sortCol, setSortCol] = useState('risk_score');
       const [sortDir, setSortDir] = useState('desc');
+      // Active filters, one value per QUEUE_FILTERS key. They survive a
+      // refetch on purpose: a chip is never dropped silently.
+      const [filters, setFilters] = useState({});
+
+      // Clicking the active value clears that filter; any other value sets it.
+      const toggleFilter = useCallback((key, value) => {
+        setFilters(f => {
+          const next = { ...f };
+          if (next[key] === value) delete next[key];
+          else next[key] = value;
+          return next;
+        });
+      }, []);
+      const removeFilter = useCallback(key => {
+        setFilters(f => { const next = { ...f }; delete next[key]; return next; });
+      }, []);
+      const clearFilters = useCallback(() => setFilters({}), []);
 
       const load = useCallback((h, lim, ml) => {
         setLoading(true);
@@ -1346,9 +1438,11 @@ import OverviewPage from './overview.jsx';
         return () => clearInterval(id);
       }, []);
 
+      const filteredRows = useMemo(() => (rows ? applyQueueFilters(rows, filters) : []), [rows, filters]);
+      const hasFilters = Object.keys(filters).length > 0;
+
       const sortedRows = useMemo(() => {
-        if (!rows) return [];
-        return [...rows].sort((a, b) => {
+        return [...filteredRows].sort((a, b) => {
           let va = a[sortCol], vb = b[sortCol];
           if (typeof va === 'string') va = va.toLowerCase();
           if (typeof vb === 'string') vb = vb.toLowerCase();
@@ -1356,7 +1450,7 @@ import OverviewPage from './overview.jsx';
           if (va > vb) return sortDir === 'asc' ? 1 : -1;
           return 0;
         });
-      }, [rows, sortCol, sortDir]);
+      }, [filteredRows, sortCol, sortDir]);
 
       const handleSort = (col) => {
         if (sortCol === col) setSortDir(d => d === 'asc' ? 'desc' : 'asc');
@@ -1424,7 +1518,8 @@ import OverviewPage from './overview.jsx';
       return (
         <div className="view">
           {sourceBanner}
-          <StatCards rows={rows} loading={loading} />
+          <StatCards rows={rows} loading={loading} active={filters.verdict}
+            onPick={v => toggleFilter('verdict', v)} />
 
           {/* Two charts side by side when there is room; stacked on a phone. */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 12, marginBottom: 20 }}>
@@ -1469,6 +1564,17 @@ import OverviewPage from './overview.jsx';
           )}
 
           {!loading && rows && rows.length > 0 && (
+            <FilterChips filters={filters} onRemove={removeFilter} onClear={clearFilters}
+              shown={filteredRows.length} total={rows.length} />
+          )}
+
+          {!loading && rows && rows.length > 0 && hasFilters && filteredRows.length === 0 && (
+            <EmptyState title="No loaded alerts match these filters"
+              hint={`None of the ${rows.length} loaded alert${rows.length === 1 ? '' : 's'} match every active filter. Remove a chip above, or clear them all.`}
+              actionLabel="Clear filters" onAction={clearFilters} />
+          )}
+
+          {!loading && rows && filteredRows.length > 0 && (
             <div className="data-table data-table--scroll">
               <div className="data-table-header" style={{ gridTemplateColumns: colTemplate }}>
                 {headers.map(h => (
