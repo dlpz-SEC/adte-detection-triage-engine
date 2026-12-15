@@ -1622,6 +1622,14 @@ import OverviewPage from './overview.jsx';
                     onPick={v => toggleFilter(p.key, v)}
                     emptyText={hasFilters ? 'No values in the filtered alerts.' : 'No values in the loaded alerts.'} />
                 ))}
+                {/* Countries: every country is listed (no top-5 cut), so each
+                    one stays filterable here even where a map can't show it.
+                    An incident counts once per country, however many events. */}
+                <RankedBars title="Sign-in countries" top={Infinity}
+                  caption={<>{caption}<br />Identity alerts only; host alerts carry no location.</>}
+                  items={countBy(filteredRows, rowCountries)} active={filters.country}
+                  onPick={v => toggleFilter('country', v)}
+                  emptyText={hasFilters ? 'No sign-in locations in the filtered alerts.' : 'No sign-in locations in the loaded alerts.'} />
               </div>
             );
           })()}
