@@ -1464,8 +1464,10 @@ import OverviewPage from './overview.jsx';
             // JSON, so without this status check it parsed cleanly, left
             // rows/source undefined, and rendered the amber "WAZUH
             // UNAVAILABLE" banner — telling the operator to configure a SIEM
-            // when they simply needed to log in.  Sessions are wiped by every
-            // redeploy, so this is the common case, not an edge case.
+            // when they simply needed to log in.  Sessions end after 8 hours,
+            // on logout, or when their key is rotated, so this is a common
+            // case, not an edge case.  (They survive a redeploy since the
+            // Railway Volume, checked live 2026-12-14.)
             if (r.status === 401 || r.status === 403) {
               const err = new Error('auth');
               err.authStatus = r.status;
@@ -1554,13 +1556,14 @@ import OverviewPage from './overview.jsx';
       const sourceBanner = (() => {
         if (loading && rows === null) return null;
         // Auth first: a logged-out session must never be reported as a SIEM
-        // outage.  Sessions are cleared by every redeploy (ephemeral disk).
+        // outage.  Sessions expire (8 h TTL), end on logout, or die with a
+        // rotated key.
         if (authError) {
           return (
             <Banner label={authError === 403 ? 'INSUFFICIENT ROLE' : 'AUTHENTICATION REQUIRED'} style={{ marginBottom: 16 }}>
               {authError === 403
                 ? 'This passkey lacks the analyst role needed to read the queue.'
-                : 'Open Settings and log in to load the queue. Recruiters: grab the recruiter passkey there. Sessions are cleared on every redeploy.'}
+                : 'Your session expired or was signed out. Log in again in Settings. Recruiters: grab the recruiter passkey there.'}
             </Banner>
           );
         }
