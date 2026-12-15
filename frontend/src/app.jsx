@@ -948,6 +948,62 @@ import OverviewPage from './overview.jsx';
       return rows.filter(row => active.every(([k, v]) => QUEUE_FILTERS[k].match(row, v)));
     }
 
+    // Count values across rows. keyFn returns one value or an array of values
+    // (a row adds at most 1 to each distinct value it carries). Blanks are
+    // skipped. Sorted by count, then value, so the order is stable.
+    function countBy(rows, keyFn) {
+      const counts = new Map();
+      for (const row of rows || []) {
+        const raw = keyFn(row);
+        const vals = Array.isArray(raw) ? raw : [raw];
+        for (const v of new Set(vals)) {
+          if (v == null || v === '') continue;
+          counts.set(v, (counts.get(v) || 0) + 1);
+        }
+      }
+      return [...counts.entries()]
+        .map(([value, count]) => ({ value, count }))
+        .sort((a, b) => b.count - a.count || String(a.value).localeCompare(String(b.value)));
+    }
+
+    // A panel of the top values as real <button>s: click sets the filter,
+    // clicking the active value clears it. The caption says how many alerts
+    // were counted, because /api/queue returns at most LIMIT rows.
+    function RankedBars({ title, items, active, onPick, caption, emptyText, top = 5 }) {
+      const shown = items.slice(0, top);
+      const max = shown.length ? shown[0].count : 0;
+      return (
+        <div className="panel">
+          <div className="panel-header">{title}</div>
+          <div className="panel-body" style={{ padding: '10px 12px' }}>
+            <div className="mono" style={{ fontSize: 'var(--fs-micro)', color: 'var(--text-muted)', marginBottom: 8 }}>{caption}</div>
+            {shown.length === 0 && (
+              <div style={{ fontSize: 'var(--fs-small)', color: 'var(--text-muted)' }}>{emptyText || 'Nothing to count.'}</div>
+            )}
+            {shown.map(({ value, count }) => {
+              const isActive = active === value;
+              return (
+                <button key={value} type="button" className="ranked-bar hover-row" aria-pressed={isActive}
+                  title={isActive ? `Clear the filter on ${value}` : `Filter the queue to ${value}`}
+                  onClick={() => onPick(value)}>
+                  <span className="ranked-bar__label mono">{value}</span>
+                  <span className="ranked-bar__count mono">{count}</span>
+                  <span className="ranked-bar__track" aria-hidden="true">
+                    <span className="ranked-bar__fill" style={{ width: `${max ? Math.max(4, Math.round(100 * count / max)) : 0}%` }} />
+                  </span>
+                </button>
+              );
+            })}
+            {items.length > top && (
+              <div className="mono" style={{ fontSize: 'var(--fs-micro)', color: 'var(--text-muted)', marginTop: 6 }}>
+                +{items.length - top} more not shown
+              </div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
     function FilterChips({ filters, onRemove, onClear, shown, total }) {
       const active = Object.entries(filters).filter(([k, v]) => v != null && v !== '' && QUEUE_FILTERS[k]);
       if (active.length === 0) return null;
@@ -1526,6 +1582,31 @@ import OverviewPage from './overview.jsx';
             <VerdictDonut rows={rows} loading={loading} />
             <Sparkline rows={rows} />
           </div>
+
+          {/* Breakdown: top values in the loaded (and filtered) alerts. Each
+              bar is a button that sets that filter. */}
+          {!loading && rows && rows.length > 0 && (() => {
+            const n = filteredRows.length;
+            const caption = hasFilters
+              ? `in the ${n} of ${rows.length} loaded alert${rows.length === 1 ? '' : 's'} that match the filters`
+              : `in the ${n} loaded alert${n === 1 ? '' : 's'}`;
+            const panels = [
+              { key: 'source_ip',    title: 'Top source IPs', fn: r => r.source_ip },
+              { key: 'user',         title: 'Top users',      fn: r => r.user },
+              { key: 'top_signal',   title: 'Top signals',    fn: r => r.top_signal },
+              { key: 'mitre_tactic', title: 'Tactics',        fn: r => r.mitre_tactic },
+            ];
+            return (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 12, marginBottom: 20 }}>
+                {panels.map(p => (
+                  <RankedBars key={p.key} title={p.title} caption={caption}
+                    items={countBy(filteredRows, p.fn)} active={filters[p.key]}
+                    onPick={v => toggleFilter(p.key, v)}
+                    emptyText={hasFilters ? 'No values in the filtered alerts.' : 'No values in the loaded alerts.'} />
+                ))}
+              </div>
+            );
+          })()}
 
           {/* Controls */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
