@@ -1488,11 +1488,26 @@ import OverviewPage from './overview.jsx';
           });
       }, []);
 
+      // The auto-refresh reads the CURRENT params from this ref. It used to
+      // close over the first render's hours/limit/level, so every 60 s tick
+      // silently refetched with the defaults and undid the analyst's change.
+      const paramsRef = useRef({ hours, limit, minLevel });
+      paramsRef.current = { hours, limit, minLevel };
+
       useEffect(() => {
         load(hours, limit, minLevel);
-        const id = setInterval(() => load(hours, limit, minLevel), 60000);
+        const id = setInterval(() => {
+          const p = paramsRef.current;
+          load(p.hours, p.limit, p.minLevel);
+        }, 60000);
         return () => clearInterval(id);
       }, []);
+
+      const applyPreset = h => {
+        setHours(h);
+        load(h, limit, minLevel);
+      };
+      const HOUR_PRESETS = [{ h: 1, label: '1h' }, { h: 24, label: '24h' }, { h: 168, label: '7d' }];
 
       const filteredRows = useMemo(() => (rows ? applyQueueFilters(rows, filters) : []), [rows, filters]);
       const hasFilters = Object.keys(filters).length > 0;
@@ -1631,10 +1646,25 @@ import OverviewPage from './overview.jsx';
             <button className="btn btn-primary" onClick={handleRefresh} disabled={loading}>
               {loading ? 'Loading…' : 'Refresh'}
             </button>
+            <div role="group" aria-label="Time window" style={{ display: 'flex', alignItems: 'center' }}>
+              {HOUR_PRESETS.map(p => (
+                <button key={p.h} type="button" className={`tab${hours === p.h ? ' active' : ''}`}
+                  aria-pressed={hours === p.h} disabled={loading}
+                  onClick={() => applyPreset(p.h)} style={{ padding: '6px 10px' }}
+                  title={`Load alerts from the last ${p.label}`}>
+                  {p.label}
+                </button>
+              ))}
+            </div>
             <span className="mono" style={{ marginLeft: 'auto', fontSize: 'var(--fs-caption)', color: 'var(--text-muted)' }}>
               {lastFetch ? `Last: ${lastFetch.toLocaleTimeString()}` : ''}
             </span>
           </div>
+          {dataSource === 'demo' && (
+            <div className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)', marginTop: -6, marginBottom: 14 }}>
+              Demo alerts are fixed samples from Jan 2025; the time window applies to live Wazuh or Sentinel alerts.
+            </div>
+          )}
 
           {/* Table */}
           {loading && <TableSkeleton />}
