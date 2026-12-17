@@ -431,6 +431,39 @@
     .pill.active { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
     .pill .pill-count { opacity: 0.7; font-weight: 500; }
 
+    /* Removable filter token — the queue's active-filter chip. A modifier on .pill so the
+       selector pills elsewhere (Cases status, Audit verdict) keep .active for "selected".
+       Declared after .pill / .pill:hover so it wins at equal specificity. */
+    .pill--token {
+      /* Text is --text-primary, not --accent: accent text on the accent tint measured
+         4.34:1 in the dark theme (AA needs 4.5:1). The border and tint carry the blue. */
+      border-color: var(--accent); background: var(--accent-dim); color: var(--text-primary);
+      max-width: min(100%, 40ch);
+    }
+    .pill--token:hover { border-color: var(--accent-hover); }
+    .pill__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pill__x {
+      flex: none;
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 14px; height: 14px; margin-right: -4px; border-radius: 999px;
+      color: var(--text-muted);
+      transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+    }
+    .pill--token:hover .pill__x { background: var(--accent); color: var(--bg-surface); }
+
+    /* Filter bar — chips left, result count right. min-height holds the row steady
+       when the first chip is added or the last is removed. */
+    .filter-bar {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px;
+      min-height: 24px; margin-bottom: 12px;
+    }
+    .filter-bar__chips { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+    .filter-bar__meta { margin-left: auto; display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+    .filter-bar__none, .filter-bar__count { font-size: var(--fs-caption); color: var(--text-muted); }
+    .filter-bar__count { font-variant-numeric: tabular-nums; }
+    .filter-bar .link { font-size: var(--fs-caption); }
+    @media (max-width: 600px) { .filter-bar__meta { margin-left: 0; width: 100%; } }
+
     /* Banners — status strips (live/demo/auth/error) */
     .banner {
       display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap;

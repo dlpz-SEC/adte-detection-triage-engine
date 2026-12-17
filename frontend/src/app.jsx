@@ -1006,25 +1006,34 @@ import OverviewPage from './overview.jsx';
 
     function FilterChips({ filters, onRemove, onClear, shown, total }) {
       const active = Object.entries(filters).filter(([k, v]) => v != null && v !== '' && QUEUE_FILTERS[k]);
-      if (active.length === 0) return null;
+      // Always rendered while the queue has rows (the caller guards on that), so the
+      // table does not jump when the first chip is added or the last is removed.
       return (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div className="filter-bar">
           <span className="micro-label">FILTERS</span>
-          {active.map(([k, v]) => {
-            const def = QUEUE_FILTERS[k];
-            const text = def.show ? def.show(v) : v;
-            return (
-              <button key={k} type="button" className="pill active" onClick={() => onRemove(k)}
-                title={`Remove the ${def.label} filter`} aria-label={`Remove filter ${def.label}: ${text}`}>
-                {def.label}: {text} <span aria-hidden="true">×</span>
-              </button>
-            );
-          })}
-          <button type="button" className="link" onClick={onClear}
-            style={{ background: 'none', border: 'none', padding: 0, fontSize: 'var(--fs-caption)' }}>Clear all</button>
-          <span className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)' }}>
-            Showing {shown} of {total} loaded{active.length > 1 ? ' · filters combine (AND)' : ''}
-          </span>
+          <div className="filter-bar__chips">
+            {active.length === 0 && <span className="filter-bar__none">None</span>}
+            {active.map(([k, v]) => {
+              const def = QUEUE_FILTERS[k];
+              const text = def.show ? def.show(v) : v;
+              // The tooltip carries the full value for a truncated chip. It is
+              // hover-only, so on touch the full value is not reachable.
+              return (
+                <button key={k} type="button" className="pill pill--token" onClick={() => onRemove(k)}
+                  title={`Remove the ${def.label} filter: ${text}`} aria-label={`Remove filter ${def.label}: ${text}`}>
+                  <span className="pill__label">{def.label}: {text}</span>
+                  <span className="pill__x" aria-hidden="true">×</span>
+                </button>
+              );
+            })}
+            {active.length > 0 && (
+              <button type="button" className="link" onClick={onClear}>Clear all</button>
+            )}
+          </div>
+          <div className="filter-bar__meta">
+            {active.length > 1 && <span className="micro-label">Filters combine (AND)</span>}
+            <span className="mono filter-bar__count">Showing {shown} of {total} loaded</span>
+          </div>
         </div>
       );
     }
