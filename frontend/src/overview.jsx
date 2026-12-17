@@ -10,8 +10,8 @@ import React from 'react';
 // Bump here when the claims file changes.
 const STATS = [
   { value: '1193', label: 'Automated Tests' },
-  { value: '7', label: 'Scoring Signals' },
-  { value: '2', label: 'Live SIEM Adapters' },
+  { value: '5 + 2', label: 'Scoring Signals' },
+  { value: '2', label: 'SIEM Adapters' },
   { value: '42', label: 'ATT&CK Map Entries' },
 ];
 
@@ -22,13 +22,13 @@ const GITHUB_URL = 'https://github.com/dlpz-SEC/adte-detection-triage-engine';
 // short; the full detail lives in STAGE_DETAILS prose below the diagram.
 // ---------------------------------------------------------------------------
 const PIPELINE_STAGES = [
-  { key: 'ingest',   label: 'INGEST',      sub1: '4 auto-detected shapes',      sub2: 'multi-alert → /api/triage/batch' },
+  { key: 'ingest',   label: 'INGEST',      sub1: '4 auto-detected shapes',      sub2: '>1 alert → /api/triage/batch' },
   { key: 'normalize',label: 'NORMALIZE',   sub1: 'OCSF-inspired schema',        sub2: 'input severity rejected' },
   { key: 'peek',     label: 'CASE PEEK',   sub1: 'read-only correlation',       sub2: 'runs before scoring' },
   { key: 'enrich',   label: 'ENRICH',      sub1: 'AbuseIPDB · VirusTotal · OTX', sub2: 'FP registry · user history' },
-  { key: 'score',    label: 'SCORE',       sub1: '5 weighted signals Σ 100', sub2: '+15 cluster · +40 file · cap 100' },
-  { key: 'verdict',  label: 'VERDICT',     sub1: 'deterministic',               sub2: 'same input, same score', chips: true },
-  { key: 'audit',    label: 'AUDIT LOG',   sub1: 'SQLite forensic trail',       sub2: 'written before case ingest' },
+  { key: 'score',    label: 'SCORE',       sub1: '5 weighted signals Σ 100', sub2: '+15 cluster · +40 file' },
+  { key: 'verdict',  label: 'VERDICT',     sub1: 'same inputs',                sub2: 'same score', chips: true },
+  { key: 'audit',    label: 'AUDIT LOG',   sub1: 'SQLite audit trail',       sub2: 'written before case ingest' },
   { key: 'case',     label: 'CASE INGEST', sub1: 'fail-open join / create',     sub2: 'IP · user · hash · 60 min' },
   { key: 'respond',  label: 'RESPOND',     sub1: 'per-signal rationale',        sub2: 'recommendations only' },
 ];
@@ -37,30 +37,30 @@ const STAGE_DETAILS = [
   { n: '01', title: 'Ingest', body: 'POST /api/triage auto-detects four input shapes: a canonical NormalizedIncident, a raw Wazuh/OpenSearch alert, a Sentinel-format incident, or a batch wrapper holding exactly one alert. Multi-alert payloads route to POST /api/triage/batch — capped at 25 alerts with a 45 s deadline and per-alert error isolation.' },
   { n: '02', title: 'Normalize', body: 'Every source lands in one OCSF-inspired schema: events[] with per-event type and auth status, a top-level source enum. Input severity is rejected outright — the engine derives it from the computed score, so a source can never pre-inflate its own priority. Malformed input returns 422, never 500.' },
   { n: '03', title: 'Correlation peek', body: 'Before scoring, a read-only peek asks the case store whether sibling alerts already share this alert’s source IP, user, or file hash. The peek excludes the incident’s own ID, so re-triaging an alert can never boost itself.' },
-  { n: '04', title: 'Enrich', body: 'Threat intel per unique IP across AbuseIPDB, VirusTotal, and AlienVault OTX, aggregated with provider-failure isolation — with no API keys a deterministic synthetic feed answers instead. Plus the analyst-fed false-positive registry, per-user behavioral history, and bounded file-hash lookups (at most 5 per alert).' },
-  { n: '05', title: 'Score', body: 'Five core weighted signals summing to exactly 100: impossible travel 30, MFA fatigue 25, IP reputation 20, device novelty 15, login-hour anomaly 10. A signal with no evaluable data skips, and its weight redistributes proportionally across the rest — a Wazuh alert with no geo data still scores over the full 0–100 range. Two additive aggravators then apply only when their evidence exists: cluster context up to +15, file reputation up to +40, capped at 100 total. Aggravators can raise a score, never lower one.' },
-  { n: '06', title: 'Verdict', body: 'Below 30 is low risk, 30–70 is medium, above 70 is high. Fully deterministic — the same incident always produces the same score, the same per-signal rationale, the same recommendation. There is no black box to argue with.' },
+  { n: '04', title: 'Enrich', body: 'Threat intel per unique IP across AbuseIPDB, VirusTotal, and AlienVault OTX, aggregated with provider-failure isolation — with no API keys a deterministic synthetic feed answers instead. Also the analyst-fed false-positive registry, per-user behavioral history, and file-hash lookups (at most 5 per alert) when the alert carries no VirusTotal verdict of its own.' },
+  { n: '05', title: 'Score', body: 'Five core weighted signals summing to exactly 100: impossible travel 30, MFA fatigue 25, IP reputation 20, device novelty 15, login-hour anomaly 10. A signal with no evaluable data skips, and its weight redistributes proportionally across the rest — a Wazuh alert with no geo data is scored on the signals that remain. Two additive signals then apply only when their evidence exists: cluster context up to +15 and file reputation up to +40, capped at 100 total. They can raise a score, never lower one.' },
+  { n: '06', title: 'Verdict', body: 'Below 30 is low risk, 30–70 is medium, above 70 is high. Scoring is deterministic: the same incident with the same enrichment data always produces the same score, per-signal rationale and recommendation. Live threat-intel answers can change between runs; the scoring rules do not.' },
   { n: '07', title: 'Audit, correlate, respond', body: 'The verdict is written to the SQLite audit trail first, then a fail-open case ingest joins or creates a correlated case (shared source IP, user, or file hash inside a 60-minute window; a kill-chain flag fires on 3+ ascending ATT&CK tactics across 2+ members). The response carries the score, verdict, per-signal rationale, MITRE technique details, and recommended actions.' },
-  { n: '✦', title: 'LLM narrative — advisory only', body: 'An optional Claude-generated analyst narrative (use_llm) runs after the verdict is final and falls back to a deterministic template. It annotates decisions; it cannot make them — a design invariant, not a configuration.' },
+  { n: '✦', title: 'LLM narrative — advisory only', body: 'An optional Claude-generated analyst narrative (use_llm) runs after the verdict is final and falls back to a deterministic template. It annotates the verdict and cannot change it, because the verdict is computed first.' },
 ];
 
 // ---------------------------------------------------------------------------
 // Live SIEM integrations — the queue ladder, one card per source.
 // ---------------------------------------------------------------------------
 const LIVE_SOURCES = [
-  { name: 'Wazuh / OpenSearch', badge: 'FLAGSHIP SIEM', tone: 'var(--low)',
+  { name: 'Wazuh / OpenSearch', badge: 'PRIMARY SIEM', tone: 'var(--low)',
     body: 'Live Indexer ingestion (lab-local), plus the FIM + VirusTotal active-response malware pipeline: Wazuh detects and executes on its own authority, ADTE triages and correlates. Raw Wazuh alert JSON also pastes straight into the console.' },
-  { name: 'Microsoft Sentinel', badge: 'LIVE ADAPTER', tone: 'var(--accent)',
-    body: 'OAuth2 client-credentials for an app registration holding the Log Analytics Reader role, strict GUID validation, and a KQL join of SecurityIncident to SecurityAlert over the Log Analytics Query API — entities mapped into the normalized schema. Proven against a real workspace: the first live incident was fetched and triaged end-to-end on 2026-08-18, and the wire contract is locked by a sanitized real-capture fixture in the test suite.' },
+  { name: 'Microsoft Sentinel', badge: 'ADAPTER', tone: 'var(--accent)',
+    body: 'OAuth2 client-credentials for an app registration holding the Log Analytics Reader role, strict GUID validation, and a KQL join of SecurityIncident to SecurityAlert over the Log Analytics Query API — entities mapped into the normalized schema. Tested against a real workspace: the first live incident was fetched and triaged end to end on 2026-08-18, and a sanitized capture of the real response is pinned in the test suite.' },
   { name: 'Hosted demo mode', badge: 'THIS DEPLOYMENT', tone: 'var(--medium)',
-    body: 'This deployment ships zero SIEM or Azure credentials by design — the queue degrades to a deterministic 8-alert demo seed served through the same adapters and scoring path. Live pulls run where the credentials live: locally, against the lab.' },
+    body: 'On this deployment the queue falls back to an 8-alert demo seed, served through the same adapters and scoring path, because the Wazuh Indexer sits on a private VM and no Sentinel credentials are set here. Live pulls run locally, against the lab.' },
 ];
 
 // ---------------------------------------------------------------------------
 // Recruiter quick-start — the four clicks from landing to a scored verdict.
 // ---------------------------------------------------------------------------
 const HOW_TO_STEPS = [
-  { n: '1', title: 'Enter the console', body: 'No login needed to look around — every read view renders.' },
+  { n: '1', title: 'Enter the console', body: 'The interface loads without a login. Views that read protected data ask for the passkey.' },
   { n: '2', title: 'Log in with the recruiter passkey', body: 'Settings → Recruiter access → Fill → Log in. The analyst passkey is printed on the page — intentionally public, scoped to analyst.' },
   { n: '3', title: 'Run a triage', body: 'Triage → Quick Load cycles four bundled scenarios (critical → benign) → Run Triage. Or paste any incident JSON, including raw Wazuh or Sentinel shapes.' },
   { n: '4', title: 'Read the verdict', body: 'Score, per-signal rationale, MITRE badges, recommended actions — then follow the result into Signals, Cases, and the Audit Log.' },
@@ -91,13 +91,10 @@ const VIEW_CARDS = [
     desc: 'IP-reputation lookup across AbuseIPDB, VirusTotal, and OTX with aggregation and lookup history.' },
   { action: 'view:safety', label: 'Safety Gates', auth: 'SENIOR LOGIN',
     icon: 'M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z',
-    desc: 'Read-only display of the six reserved execution gates — kill switch, dry run, allowlists. ADTE is triage-only today; the gates exist for a future that must be explicitly enabled.' },
+    desc: 'Read-only display of the six reserved execution gates: kill switch, dry run, execution enabled, and three allowlists. ADTE is triage-only, so these gate nothing today.' },
   { action: 'view:audit', label: 'Audit Log', auth: 'ANALYST LOGIN',
     icon: 'M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z',
     desc: 'Triage History and Analyst Feedback tabs: the incident audit trail. Deletes are soft, so rows are preserved for forensics.' },
-  { action: 'view:agent', label: 'Agentic Analysis', auth: null, badge: 'IN PROGRESS',
-    icon: 'M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z',
-    desc: 'Placeholder for natural-language querying and autonomous investigation. Honestly labeled: in progress, not shipped.' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -105,17 +102,17 @@ const VIEW_CARDS = [
 // ---------------------------------------------------------------------------
 const SECURITY_CONTROLS = [
   { title: 'Role-based access control', body: 'Four roles — readonly < analyst < senior_analyst < admin — with a per-route minimum. API keys are compared in constant time (hmac.compare_digest); unknown roles fail closed.' },
-  { title: 'Per-route rate limiting', body: 'flask-limiter on every data route: triage 10/min, batch 5/min, queue 20/min, intel 30/min, destructive deletes 5/min. A custom JSON 429 keeps errors structured.' },
+  { title: 'Per-route rate limiting', body: 'flask-limiter on the data routes (not on the public examples and ATT&CK map endpoints): triage 10/min, batch 5/min, queue 20/min, intel 30/min, destructive deletes 5/min. A custom JSON 429 keeps errors structured.' },
   { title: 'CSRF origin gate', body: 'Every state-changing /api/ request has its Origin checked against the host before RBAC even runs — defense-in-depth on top of SameSite=Strict cookies. ProxyFix trusts exactly one TLS proxy hop, no more.' },
-  { title: 'Session design', body: 'Login exchanges the API key for a session token stored SHA-256-hashed at rest — the server keeps only the hash. HttpOnly + SameSite=Strict + Secure cookie, 8-hour server-side TTL, logout revocation, fail-closed on store errors.' },
+  { title: 'Session design', body: 'Login exchanges the API key for a session token stored SHA-256-hashed at rest, so the server keeps only the hash. The cookie is HttpOnly and SameSite=Strict, and Secure over HTTPS. Sessions have an 8-hour server-side TTL, logout revokes them, and a store error denies access.' },
   { title: 'API keys never reach the browser', body: 'RBAC and threat-intel keys live in server environment variables only. The frontend holds a cookie, never a key; /api/config reports only whether each key is set, and template placeholder keys are refused; HTTP client logging is pinned so auth headers cannot leak into logs.' },
   { title: 'Security headers', body: 'Content-Security-Policy with no unsafe-inline scripts, Strict-Transport-Security, X-Frame-Options DENY, X-Content-Type-Options nosniff — on every response.' },
   { title: 'SSRF defense', body: 'The Wazuh indexer URL passes a scheme allowlist, a cloud-metadata host block (169.254.169.254, metadata.google.internal), and a link-local IP check. Disabling TLS verification is refused for any non-localhost host.' },
   { title: 'Strict input validation', body: 'Pydantic models on every boundary; input severity rejected by design; malformed payloads return 422, never a 500 with internals; 1 MB body cap; batch capped at 25 alerts / 45 s; wrapper nesting bounded.' },
   { title: 'Demo-mode lockdown', body: 'With no API keys configured the server refuses every write — all POST/PUT/DELETE return 403. An unkeyed deployment cannot be driven.' },
-  { title: 'Parameterized SQL throughout', body: 'Every query in the audit, session, and case stores uses placeholder binding — injection payloads are stored as inert data, verified by a dedicated test file. Deletes are soft (deleted_at), preserving the forensic trail.' },
+  { title: 'Parameterized SQL throughout', body: 'Values in the audit, session, and case stores are bound as query parameters, so injection payloads are stored as inert data (tested in a dedicated file). The few dynamic SQL fragments are table names, internally built WHERE clauses and lists of ? placeholders; no request value is interpolated. Deletes are soft (deleted_at), preserving the audit trail.' },
   { title: 'Audit access log', body: 'One structured line per API request — IP, role, method, path, status. Request bodies are never logged.' },
-  { title: 'Supply-chain pinning', body: 'Every dependency carries both bounds (e.g. requests>=2.32.4,<3.0) so a redeploy can never silently pull a breaking or unvetted major release. Security floors raised proactively on CVEs.' },
+  { title: 'Supply-chain pinning', body: 'Every Python dependency in pyproject.toml carries both bounds (e.g. requests>=2.32.4,<3.0), so a redeploy cannot pull a new major version. Minimum versions are raised when a CVE affects them.' },
 ];
 
 const PATCHED_VULNS = [
@@ -141,11 +138,11 @@ const PATCHED_VULNS = [
     fix: 'Two layers: alert data is wrapped in explicit untrusted-data delimiters with the system role in a separate API field, and a sanitizer redacts override phrases, role impersonation, and zero-width characters. A 28-payload adversarial corpus runs in CI. The invariant that matters most: the verdict is computed before any LLM call — injection can distort a narrative, never a decision.' },
   { sev: 'medium', tone: 'var(--medium)', title: 'Session state lost across gunicorn workers',
     found: 'Sessions lived in an in-process dict. With two gunicorn workers, roughly half of authenticated requests landed on the worker that had never seen the session — random “Session expired” failures.',
-    impact: 'Unreliable auth in production, and a reliability bug wearing a security symptom.',
+    impact: 'Unreliable authentication in production: a reliability bug that showed up as a security symptom.',
     fix: 'Sessions moved to a SQLite store shared by all workers — which is also what brought SHA-256-hashed tokens at rest, server-side TTL, and real logout revocation.' },
   { sev: 'low', tone: 'var(--low)', title: 'Hardening batch from the security audit',
     found: 'A structured self-audit (high/medium/low findings, all tracked to closure) surfaced a set of smaller defects.',
-    impact: 'Individually minor; collectively the difference between code that works and code that holds.',
+    impact: 'Each was minor on its own; together they closed a set of failure and information-leak paths.',
     fix: 'MFA-fatigue event-ordering bug under descending sort; missing HTTP timeouts on outbound calls; CLI error messages leaking schema internals; a ZeroDivision guard when every signal skips; false-positive-registry entries validated with warnings instead of silently dropped; strict CIDR parsing.' },
 ];
 
@@ -266,7 +263,7 @@ function PipelineDiagramWide() {
         LLM NARRATIVE — ADVISORY ONLY
       </text>
       <text x={x2(0) - 6} y={Y2 + BH + 64} fill="var(--text-secondary)" fontSize="9" fontFamily="var(--font-mono)">
-        runs after the verdict is final · deterministic fallback · never changes a decision
+        optional · runs after the verdict is final · deterministic fallback · cannot change it
       </text>
     </svg>
   );
@@ -293,7 +290,7 @@ function PipelineDiagramTall() {
         LLM NARRATIVE — ADVISORY ONLY
       </text>
       <text x={X + 14} y={llmY + 42} fill="var(--text-secondary)" fontSize="9" fontFamily="var(--font-mono)">
-        after the verdict · deterministic fallback · never decides
+        optional · after the verdict · deterministic fallback
       </text>
     </svg>
   );
@@ -315,19 +312,19 @@ function Hero({ onEnterConsole }) {
         Autonomous Detection<br />& Triage Engine
       </h1>
       <p style={{ fontSize: 'var(--fs-title)', lineHeight: 1.7, color: 'var(--text-secondary)', maxWidth: 680, margin: '0 0 16px' }}>
-        ADTE is a source-agnostic triage engine for security alerts. It ingests incidents from
-        two live SIEM adapters — Wazuh/OpenSearch and Microsoft Sentinel&apos;s Log Analytics
-        Query API — or any pasted incident JSON, enriches them with threat intelligence and
-        behavioral context, scores them across seven weighted signals, and returns a
-        deterministic verdict with a per-signal rationale an analyst can argue with.
+        ADTE is a triage engine for security alerts from more than one SIEM. It has adapters
+        for Wazuh/OpenSearch and for Microsoft Sentinel&apos;s Log Analytics Query API, and it
+        also accepts pasted incident JSON. It enriches each alert with threat intelligence and
+        behavioral history, scores it with five weighted core signals plus two additive ones,
+        and returns a verdict with a per-signal rationale.
       </p>
       <div style={{ borderLeft: '3px solid var(--brand)', padding: '10px 16px', maxWidth: 680, marginBottom: 28, background: 'var(--bg-surface)' }}>
         <span className="mono" style={{ fontSize: 'var(--fs-body)', color: 'var(--text-primary)', fontWeight: 600 }}>
           ADTE recommends. It never executes.
         </span>
         <span style={{ fontSize: 'var(--fs-body)', color: 'var(--text-secondary)' }}>
-          {' '}Every verdict ends at an explainable recommendation for a human analyst — there is
-          no code path that mutates an external system.
+          {' '}Every verdict ends in a recommendation for a human analyst. The engine only reads
+          from SIEMs and threat-intel services; it has no path that changes a SIEM, an account or a file.
         </span>
       </div>
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -358,9 +355,9 @@ function StatStrip() {
 
 function IdentityPanels() {
   const panels = [
-    { title: 'The problem', body: 'SOC analysts drown in alerts — most are noise, and the ones that matter (credential theft, MFA fatigue, active malware) need fast, structured decisions. Manual triage is slow, inconsistent, and impossible to audit.' },
-    { title: 'What ADTE does', body: 'Automates the mechanical first pass: normalize any source into one schema, enrich with intel and history, score deterministically, correlate related alerts into campaign cases, and log every verdict to a forensic audit trail.' },
-    { title: 'What it never does', body: 'Act. No account disables, no file deletion, no API calls into your infrastructure. High-risk verdicts arrive as recommendations with the evidence attached — the human, or a downstream SOAR of your choosing, stays in the loop.' },
+    { title: 'The problem', body: 'SOC analysts drown in alerts — most are noise, and the ones that matter (credential theft, MFA fatigue, active malware) need fast, structured decisions. Manual triage is slow, inconsistent, and hard to audit.' },
+    { title: 'What ADTE does', body: 'Automates the mechanical first pass: normalize any source into one schema, enrich with intel and history, score deterministically, correlate related alerts into cases, and log every verdict to a forensic audit trail.' },
+    { title: 'What it never does', body: 'Act. It does not disable accounts, delete files or call a response API. High-risk verdicts arrive as recommendations with the evidence attached; a human, or a downstream SOAR tool, decides what happens.' },
   ];
   return (
     <div className="animate-in" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12, paddingBottom: 40 }}>
@@ -378,7 +375,7 @@ function ArchitectureSection() {
   return (
     <div style={{ paddingBottom: 44 }}>
       <SectionHeading eyebrow="SYSTEM DESIGN" title="How a verdict is made"
-        sub="One request, nine stages, no black box. The diagram is the actual request path of POST /api/triage — not a marketing abstraction." />
+        sub="One request, nine stages. The diagram follows the request path of POST /api/triage." />
       <div className="panel" style={{ padding: '20px 16px', marginBottom: 20 }}>
         <PipelineDiagramWide />
         <PipelineDiagramTall />
@@ -408,7 +405,7 @@ function BrainHandsSplit() {
   return (
     <div style={{ paddingBottom: 44 }}>
       <SectionHeading eyebrow="INTEGRATION" title="Brain and hands"
-        sub="A separate Wazuh lab runs a full automated malware response. Rather than merge it — and reintroduce the execution path ADTE deliberately removed — the two systems divide the labor." />
+        sub="A separate Wazuh lab runs an automated malware response. ADTE does not merge it, because that would reintroduce the execution path ADTE removed. The two systems split the work." />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 12 }}>
         <div className="panel">
           <div className="panel-header">Hands — Wazuh detects and executes</div>
@@ -422,14 +419,14 @@ function BrainHandsSplit() {
           <div className="panel-header">Brain — ADTE triages and correlates</div>
           <div className="panel-body">
             {row('INGESTS', 'All three alerts, through the same adapter a live indexer feeds')}
-            {row('SCORES', 'The embedded VirusTotal verdict powers the +40 file-reputation signal — zero additional API cost')}
-            {row('CORRELATES', 'The same hash on a second host joins the first host’s case: one campaign, not two tickets')}
+            {row('SCORES', 'The VirusTotal verdict embedded in the alert drives the file-reputation signal (up to +40) with no extra lookup')}
+            {row('CORRELATES', 'The same hash on a second host joins the first host’s case: one case, not two')}
             {row('RECOMMENDS', 'quarantine_file · preserve_forensic_copy · hash_sweep_fleet · isolate_host — recommendations, every one')}
           </div>
         </div>
       </div>
       <div className="mono" style={{ fontSize: 'var(--fs-small)', color: 'var(--text-muted)', marginTop: 12, textAlign: 'center', letterSpacing: '0.06em' }}>
-        ADTE never deletes and never calls the Wazuh API.
+        ADTE never deletes files and never calls the Wazuh Manager API.
       </div>
     </div>
   );
@@ -438,8 +435,8 @@ function BrainHandsSplit() {
 function SourcesSection() {
   return (
     <div style={{ paddingBottom: 44 }}>
-      <SectionHeading eyebrow="LIVE INTEGRATIONS" title="Two live SIEMs, one engine"
-        sub="The queue ladder tries each source in order — Wazuh Indexer, Microsoft Sentinel, demo seed — and every source lands in the same OCSF-inspired schema, the same scoring math, the same audit trail. Source-agnostic is an architectural property here, not an adjective." />
+      <SectionHeading eyebrow="INTEGRATIONS" title="Two SIEM adapters, one engine"
+        sub="The queue tries each source in order: Wazuh Indexer, Microsoft Sentinel, then the demo seed. Every source is normalized into the same OCSF-inspired schema and goes through the same scoring and audit trail." />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 12 }}>
         {LIVE_SOURCES.map(s => (
           <div key={s.name} className="panel" style={{ borderTop: `2px solid ${s.tone}` }}>
@@ -460,8 +457,8 @@ function SourcesSection() {
 function HowToStrip() {
   return (
     <div style={{ paddingBottom: 44 }}>
-      <SectionHeading eyebrow="HANDS ON" title="Drive it in 60 seconds"
-        sub="The whole loop — landing page to scored verdict — takes four clicks. No signup, no sandbox reset, no tour video." />
+      <SectionHeading eyebrow="HANDS ON" title="Try it yourself"
+        sub="Four steps from this page to a scored verdict. No signup." />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 12 }}>
         {HOW_TO_STEPS.map(s => (
           <div key={s.n} style={{ padding: '14px 16px', background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 6 }}>
@@ -483,8 +480,8 @@ function HowToStrip() {
 function ViewCardsGrid({ onNav }) {
   return (
     <div style={{ paddingBottom: 44 }}>
-      <SectionHeading eyebrow="CONSOLE TOUR" title="Nine views, one investigation"
-        sub="Everything below is live in this deployment — click any card to open the view. Read views work without a login; chips mark the ones whose data needs a passkey in secured mode (recruiters: the analyst passkey is in Settings)." />
+      <SectionHeading eyebrow="CONSOLE TOUR" title="Eight views, one investigation"
+        sub="Click a card to open the view. Chips mark the views whose data needs a login. The recruiter passkey in Settings is an analyst login; Safety Gates needs a senior login." />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 12 }}>
         {VIEW_CARDS.map(v => (
           <div key={v.action} className="panel" onClick={() => onNav(v.action)} role="button" tabIndex={0}
@@ -514,8 +511,8 @@ function ViewCardsGrid({ onNav }) {
 function SecuritySection() {
   return (
     <div style={{ paddingBottom: 44 }}>
-      <SectionHeading eyebrow="SECURITY POSTURE" title="Built like a target"
-        sub="A triage endpoint accepts attacker-described data by definition — every alert field is treated as hostile input. These controls are in the code, not on a roadmap." />
+      <SectionHeading eyebrow="SECURITY POSTURE" title="Security controls"
+        sub="A triage endpoint accepts attacker-described data, so every alert field is treated as untrusted input. Each control below is implemented in the code." />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 12 }}>
         {SECURITY_CONTROLS.map(c => (
           <div key={c.title} style={{ padding: '14px 16px', background: 'var(--bg-surface)', border: '1px solid var(--border)', borderRadius: 6 }}>
@@ -532,7 +529,7 @@ function PatchedVulnsList() {
   return (
     <div style={{ paddingBottom: 44 }}>
       <SectionHeading eyebrow="FOUND & FIXED" title="Vulnerabilities patched"
-        sub="Found in self-audits — including adversarial review passes — and fixed with regression tests. Named here because a security tool that hides its own findings has no business scoring anyone else's." />
+        sub="Found in self-audits, including adversarial review passes, and fixed with regression tests." />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         {PATCHED_VULNS.map((v, i) => (
           <div key={v.title} className="panel" style={{ borderLeft: `3px solid ${v.tone}` }}>
@@ -556,6 +553,27 @@ function PatchedVulnsList() {
   );
 }
 
+function KnownLimits() {
+  const row = (label, desc) => (
+    <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', padding: '7px 0', borderBottom: '1px solid var(--border)' }}>
+      <span className="mono" style={{ fontSize: 'var(--fs-caption)', fontWeight: 700, color: 'var(--accent)', flexShrink: 0, minWidth: 74 }}>{label}</span>
+      <span style={{ fontSize: 'var(--fs-body)', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{desc}</span>
+    </div>
+  );
+  return (
+    <div style={{ paddingBottom: 44 }}>
+      <SectionHeading eyebrow="KNOWN LIMITS" title="What it does not do yet" />
+      <div className="panel">
+        <div className="panel-body">
+          {row('ENDPOINT', 'A host alert whose only evidence is an unknown device scores about 33 (medium) within baseline hours: the identity signals skip, so only device novelty scores. The four malware demo alerts score 73, 78, 81 and 83 when run in order, because of the file-reputation signal and as siblings join one case.')}
+          {row('VIRUSTOTAL', 'When a file-hash lookup cannot run (no key, VirusTotal’s rate limit or quota, or an error), ADTE falls back to a small built-in sample table. A hash not in that table scores 0 points, the same as a clean file.')}
+          {row('AGENTIC', 'Agentic analysis (natural-language queries, autonomous investigation) is not built. Only a placeholder view exists, and it is hidden from the navigation.')}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function OverviewFooter() {
   return (
     <div style={{ borderTop: '1px solid var(--border)', padding: '24px 0 8px', display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', justifyContent: 'space-between' }}>
@@ -570,7 +588,9 @@ function OverviewFooter() {
       </div>
       <div style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)', width: '100%' }}>
         Demo note: with no threat-intel API keys configured, enrichment answers from a deterministic
-        synthetic feed — scores are reproducible, and the example scenarios are golden-pinned in the test suite.
+        synthetic feed, and the example scenarios are golden-pinned in the test suite. With keys configured,
+        public IPs can be looked up live, so scores can differ from the pinned values. Addresses in the
+        documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24) always use the synthetic feed.
       </div>
     </div>
   );
@@ -592,6 +612,7 @@ export default function OverviewPage({ onEnterConsole, onNav }) {
       <ViewCardsGrid onNav={onNav} />
       <SecuritySection />
       <PatchedVulnsList />
+      <KnownLimits />
       <OverviewFooter />
     </div>
   );
