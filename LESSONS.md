@@ -1065,3 +1065,27 @@ Dated history under `docs/archive/` keeps its old numbers on purpose.
 ### 2026-12-17 — Known gap: Wazuh malware demo alerts carry one technique
 
 Wazuh malware demo alerts map only to T1078 (Initial Access); endpoint tactic mapping is thin, ties to the ~33 endpoint score blind spot. Change-controlled, not started.
+
+### 2026-12-17 — Contrast on a translucent tint is measured on the composited color, in each theme and each state
+
+**Rule:** to check text on a tint such as `--accent-dim` (alpha 0.12 in dark, 0.08 in light), composite the
+tint over the real surface (dark `#1a2230`, light `#eef3fd`), compute the ratio from the element's rendered
+colors, and do it in both themes and for the hover state. The same pair, `--accent` text on `--accent-dim`,
+measured 4.34:1 in dark (fails AA, which needs 4.5:1) and 4.65:1 in light (passes), and a hover color added in
+the first draft measured 3.09:1 in dark. The queue filter chip text became `--text-primary` (14.01 dark, 16.11
+light) with no new color. The same failing pair is still used by the `.pill.active` toggle pills on Cases and
+Audit, so a token pair that passes in one theme is not a pass.
+
+### 2026-12-17 — A local page can lag the source twice over: a gitignored bundle and a server that read .env at start
+
+**Rule:** before judging what a local ADTE page shows, check three things: `frontend/bundle.js` mtime against `src/`
+(it is gitignored, and a worktree and the main folder each keep their own; the main one was 8 weeks stale), which folder
+the server runs from (a worktree has no `.env`, so it runs in demo mode), and that the server started after the last
+`.env` edit. An INVALID KEY from the Fill passkey button, when the key in `.env` matches the code literal, means a stale
+process. The Alert Queue is readable in demo mode, so a UI check needs no key copied into a worktree.
+
+### 2026-12-17 — ADTE's CLAUDE.md is gitignored, so its edits have no diff, history or backup
+
+**Rule:** `.gitignore:8` lists `CLAUDE.md`, although the workspace CLAUDE.md calls it checked in. Every waiver record and
+convention in it exists only on this disk. Before promising a "separate small commit" of a CLAUDE.md edit, run
+`git ls-files CLAUDE.md`; empty output means there is nothing to commit.
