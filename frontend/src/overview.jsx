@@ -53,7 +53,7 @@ const LIVE_SOURCES = [
   { name: 'Microsoft Sentinel', badge: 'ADAPTER', tone: 'var(--accent)',
     body: 'OAuth2 client-credentials for an app registration holding the Log Analytics Reader role, strict GUID validation, and a KQL join of SecurityIncident to SecurityAlert over the Log Analytics Query API — entities mapped into the normalized schema. Tested against a real workspace: the first live incident was fetched and triaged end to end on 2026-08-18, and a sanitized capture of the real response is pinned in the test suite.' },
   { name: 'Hosted demo mode', badge: 'THIS DEPLOYMENT', tone: 'var(--medium)',
-    body: 'On this deployment the queue falls back to an 8-alert demo seed, served through the same adapters and scoring path, because the Wazuh Indexer sits on a private VM. Live pulls run locally, against the lab.' },
+    body: 'On this deployment the queue falls back to an 8-alert demo seed, served through the same adapters and scoring path, because the Wazuh Indexer sits on a private VM and no Sentinel credentials are set here. Live pulls run locally, against the lab.' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -481,7 +481,7 @@ function ViewCardsGrid({ onNav }) {
   return (
     <div style={{ paddingBottom: 44 }}>
       <SectionHeading eyebrow="CONSOLE TOUR" title="Eight views, one investigation"
-        sub="Click a card to open the view. Chips mark the views whose data needs a login (the recruiter passkey is in Settings)." />
+        sub="Click a card to open the view. Chips mark the views whose data needs a login. The recruiter passkey in Settings is an analyst login; Safety Gates needs a senior login." />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: 12 }}>
         {VIEW_CARDS.map(v => (
           <div key={v.action} className="panel" onClick={() => onNav(v.action)} role="button" tabIndex={0}
@@ -565,7 +565,7 @@ function KnownLimits() {
       <SectionHeading eyebrow="KNOWN LIMITS" title="What it does not do yet" />
       <div className="panel">
         <div className="panel-body">
-          {row('ENDPOINT', 'A host alert with no file evidence scores about 33 (medium) in the tested case: the identity signals skip, so only device novelty scores. The malware demo alerts score 73 on their own, and up to 83 once sibling alerts are in a case, because of the file-reputation signal.')}
+          {row('ENDPOINT', 'A host alert whose only evidence is an unknown device scores about 33 (medium) within baseline hours: the identity signals skip, so only device novelty scores. The four malware demo alerts score 73, 78, 81 and 83 when run in order, because of the file-reputation signal and as siblings join one case.')}
           {row('VIRUSTOTAL', 'When a file-hash lookup cannot run (no key, VirusTotal’s rate limit or quota, or an error), ADTE falls back to a small built-in sample table. A hash not in that table scores 0 points, the same as a clean file.')}
           {row('AGENTIC', 'Agentic analysis (natural-language queries, autonomous investigation) is not built. Only a placeholder view exists, and it is hidden from the navigation.')}
         </div>
