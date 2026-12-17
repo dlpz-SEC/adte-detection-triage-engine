@@ -138,7 +138,7 @@ const PATCHED_VULNS = [
   { sev: 'medium', tone: 'var(--medium)', title: 'Prompt injection surface in the LLM narrative path',
     found: 'Alert text flows into the optional Claude narrative prompt, and alert text is attacker-authored — instruction-override and role-impersonation payloads were a real concern (MITRE ATLAS AML.T0051 / T0054).',
     impact: 'A crafted alert could attempt to steer the analyst-facing narrative.',
-    fix: 'Two layers: alert data is wrapped in explicit untrusted-data delimiters with the system role in a separate API field, and a sanitizer redacts override phrases, role impersonation, and zero-width characters. A 30-payload adversarial corpus runs in CI. The invariant that matters most: the verdict is computed before any LLM call — injection can distort a narrative, never a decision.' },
+    fix: 'Two layers: alert data is wrapped in explicit untrusted-data delimiters with the system role in a separate API field, and a sanitizer redacts override phrases, role impersonation, and zero-width characters. A 28-payload adversarial corpus runs in CI. The invariant that matters most: the verdict is computed before any LLM call — injection can distort a narrative, never a decision.' },
   { sev: 'medium', tone: 'var(--medium)', title: 'Session state lost across gunicorn workers',
     found: 'Sessions lived in an in-process dict. With two gunicorn workers, roughly half of authenticated requests landed on the worker that had never seen the session — random “Session expired” failures.',
     impact: 'Unreliable auth in production, and a reliability bug wearing a security symptom.',

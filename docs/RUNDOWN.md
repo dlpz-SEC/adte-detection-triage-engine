@@ -560,7 +560,7 @@ No ability to delete data or view safety gate config
 
 ### 401 Unauthorized on All API Calls
 
-**Cause:** The browser has no valid session — you never logged in, the 8-hour session TTL expired, or a redeploy wiped the server-side session store (sessions live on the ephemeral disk, so one re-login after every redeploy is expected).
+**Cause:** The browser has no valid session — you never logged in, the 8-hour session TTL expired, or, on a host with no persistent volume, a redeploy wiped the server-side session store (the hosted Railway demo keeps sessions on a volume, so a redeploy does not end them there).
 
 **Fix:**
 1. Check the server terminal — confirm the key is set: `Write-Host $env:ADTE_API_KEY_ADMIN`
