@@ -1061,3 +1061,7 @@ since the Railway Volume (2026-12-11), sat in the README plus `docs/RUNDOWN.md` 
 `docs/WAZUH_MALWARE_INTEGRATION.md`, and `docs/ARCHITECTURE.md` named `adte/llm_assist.py`, which is
 `adte/llm/assist.py`. `tools/check_public_claims.py` only guards the test count, so nothing failed.
 Dated history under `docs/archive/` keeps its old numbers on purpose.
+
+### 2026-12-17 — Known gap: Wazuh malware demo alerts carry one technique
+
+Wazuh malware demo alerts map only to T1078 (Initial Access); endpoint tactic mapping is thin, ties to the ~33 endpoint score blind spot. Change-controlled, not started.
