@@ -927,7 +927,7 @@ import OverviewPage from './overview.jsx';
       user:         { label: 'User',    match: (row, v) => row.user === v },
       source_ip:    { label: 'IP',      match: (row, v) => row.source_ip === v },
       top_signal:   { label: 'Signal',  match: (row, v) => row.top_signal === v },
-      mitre_tactic: { label: 'Tactic',  match: (row, v) => row.mitre_tactic === v },
+      mitre_tactic: { label: 'Tactic',  match: (row, v, mitreMap) => rowTactics(row, mitreMap).includes(v) },
       country:      { label: 'Country', match: (row, v) => rowCountries(row).includes(v) },
     };
 
@@ -942,10 +942,26 @@ import OverviewPage from './overview.jsx';
       return out;
     }
 
-    function applyQueueFilters(rows, filters) {
+    // Every ATT&CK tactic on a queue row. The server-owned technique map is the
+    // source (one tactic per technique ID, de-duplicated). The row's own
+    // mitre_tactic comes from the report text, so it is used only when the map
+    // gives none (map loading, map error, or no mapped techniques); merging the
+    // two could make near-duplicates such as "Initial access" / "Initial Access".
+    function rowTactics(row, mitreMap) {
+      const ids = row && Array.isArray(row.mitre_techniques) ? row.mitre_techniques : [];
+      const out = [];
+      for (const id of ids) {
+        const t = lookupTechnique(mitreMap, id)?.tactic;
+        if (typeof t === 'string' && t && !out.includes(t)) out.push(t);
+      }
+      if (out.length === 0 && row && typeof row.mitre_tactic === 'string' && row.mitre_tactic) out.push(row.mitre_tactic);
+      return out;
+    }
+
+    function applyQueueFilters(rows, filters, mitreMap) {
       const active = Object.entries(filters).filter(([k, v]) => v != null && v !== '' && QUEUE_FILTERS[k]);
       if (active.length === 0) return rows;
-      return rows.filter(row => active.every(([k, v]) => QUEUE_FILTERS[k].match(row, v)));
+      return rows.filter(row => active.every(([k, v]) => QUEUE_FILTERS[k].match(row, v, mitreMap)));
     }
 
     // Count values across rows. keyFn returns one value or an array of values
@@ -1520,7 +1536,8 @@ import OverviewPage from './overview.jsx';
       };
       const HOUR_PRESETS = [{ h: 1, label: '1h' }, { h: 24, label: '24h' }, { h: 168, label: '7d' }];
 
-      const filteredRows = useMemo(() => (rows ? applyQueueFilters(rows, filters) : []), [rows, filters]);
+      const mitreMap = useMitreMap();
+      const filteredRows = useMemo(() => (rows ? applyQueueFilters(rows, filters, mitreMap) : []), [rows, filters, mitreMap]);
       const hasFilters = Object.keys(filters).length > 0;
 
       const sortedRows = useMemo(() => {
@@ -1621,12 +1638,13 @@ import OverviewPage from './overview.jsx';
               { key: 'source_ip',    title: 'Top source IPs', fn: r => r.source_ip },
               { key: 'user',         title: 'Top users',      fn: r => r.user },
               { key: 'top_signal',   title: 'Top signals',    fn: r => r.top_signal },
-              { key: 'mitre_tactic', title: 'Tactics',        fn: r => r.mitre_tactic },
+              { key: 'mitre_tactic', title: 'Tactics',        fn: r => rowTactics(r, mitreMap),
+                note: 'An alert counts once per tactic.' },
             ];
             return (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 12, marginBottom: 20 }}>
                 {panels.map(p => (
-                  <RankedBars key={p.key} title={p.title} caption={caption}
+                  <RankedBars key={p.key} title={p.title} caption={p.note ? <>{caption}<br />{p.note}</> : caption}
                     items={countBy(filteredRows, p.fn)} active={filters[p.key]}
                     onPick={v => toggleFilter(p.key, v)}
                     emptyText={hasFilters ? 'No values in the filtered alerts.' : 'No values in the loaded alerts.'} />
