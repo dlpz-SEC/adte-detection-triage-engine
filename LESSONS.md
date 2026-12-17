@@ -1049,3 +1049,15 @@ per commit; redeploying the same commit (a variable edit, the Redeploy button) a
 `in_progress`/`success` statuses to that existing deployment. Shown on 2026-12-11: the Volume
 change and a manual redeploy of `9f66cc9` both added statuses at 08:42 and 08:46 UTC and created
 no deployment. Hunt check 13 rests on the 10-17 deployment having no status in the window.
+
+### 2026-12-16 — A public number is counted from the source it describes, and a stale claim repeats across files
+
+**Rule:** before editing a public claim, recount it from the source it describes (here the payload
+lists in `tests/test_prompt_injection_adversarial.py`, parsed with `ast`), never from another doc,
+and grep every non-history file for the same claim before calling it fixed. Shown on 2026-12-16: the
+corpus was 28 payloads, but `overview.jsx` and `docs/INJECTION_GAP_REPORT.md` said 30 and the report's
+"REDACTED 21" matched no list (17 + 2 boundary = 19). The "sessions clear on redeploy" claim, false
+since the Railway Volume (2026-12-11), sat in the README plus `docs/RUNDOWN.md` and
+`docs/WAZUH_MALWARE_INTEGRATION.md`, and `docs/ARCHITECTURE.md` named `adte/llm_assist.py`, which is
+`adte/llm/assist.py`. `tools/check_public_claims.py` only guards the test count, so nothing failed.
+Dated history under `docs/archive/` keeps its old numbers on purpose.

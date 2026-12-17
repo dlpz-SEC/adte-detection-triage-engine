@@ -52,9 +52,11 @@ It runs triage and drills, records feedback, and reads the queue, cases, threat
 intel, and audit log. It cannot delete anything (that needs the admin role) and
 cannot read the configuration endpoint (`/api/config`). Logging in exchanges the
 passkey for an 8 hour session held in an HttpOnly cookie; the passkey itself is
-never stored in the browser. Sessions live in the server's SQLite database on
-the container's disk, so a redeploy clears them and an occasional re-login is
-expected. A session also ends as soon as the key that opened it is rotated.
+never stored in the browser. Sessions live in the server's SQLite database, the
+file named by `ADTE_AUDIT_DB`. On the hosted demo that file sits on a Railway
+Volume, so sessions survive a redeploy; on a host with an ephemeral disk a
+redeploy ends the sessions and one re-login is expected. A session also ends
+as soon as the key that opened it is rotated.
 
 Running it locally behaves the same way. With no `ADTE_API_KEY_*` variables set
 the server starts in demo mode, where reads are open but any write (triage

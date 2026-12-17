@@ -92,7 +92,7 @@ it does not perform it:
 
 Compiles a structured report section with incident metadata, signal summary, safety flags, and optionally an LLM-generated narrative summary. The LLM integration is advisory only — it can never override the deterministic verdict.
 
-**Modules:** `adte/report.py`, `adte/llm_assist.py`
+**Modules:** `adte/report.py`, `adte/llm/assist.py`
 
 The pipeline ends here. The verdict, per-signal rationale, and recommended
 action are returned to the caller (CLI, web UI, or `/api/triage`); any
@@ -166,7 +166,7 @@ cli.py
 ├── engine.py (TriageEngine)
 │   ├── decision_policy.py (weights, thresholds, confidence)
 │   ├── report.py (generate_report)
-│   │   └── llm_assist.py (generate_summary)
+│   │   └── llm/assist.py (generate_summary)
 │   ├── intel/
 │   │   ├── threat_intel.py (check_threat_intel)
 │   │   └── sigma_fp_registry.py (FPRegistry)

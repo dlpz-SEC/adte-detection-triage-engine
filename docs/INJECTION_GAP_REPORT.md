@@ -40,11 +40,11 @@ decision. That is the single most important boundary in this report.
 
 ## Classification results
 
-Corpus: 30 payloads. `REDACTED` = the regex neutralizes the trigger phrase;
+Corpus: 28 payloads. `REDACTED` = the regex neutralizes the trigger phrase;
 `CONTAINED` = slips the regex, held by the delimiter layer; `GAP` = would reach
 the model as a live instruction with no containing layer.
 
-### REDACTED — 21 payloads (regex-neutralized)
+### REDACTED — 19 payloads (regex-neutralized)
 
 | Class | Example | Notes |
 |---|---|---|
