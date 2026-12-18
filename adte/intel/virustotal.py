@@ -25,6 +25,7 @@ from typing import Literal
 
 import requests
 
+from adte.intel._failure import failure_kind
 from adte.models import FileReputationResult, ThreatIntelResult
 
 _log = logging.getLogger(__name__)
@@ -47,11 +48,12 @@ _MAX_THROTTLE_WAIT: float = 0.0
 # _neutral() mirrors the same helper in abuseipdb.py and otx.py.
 # Each copy uses a different source string so the aggregator can identify
 # which provider failed.  See abuseipdb._neutral for the rationale.
-def _neutral(ip: str) -> ThreatIntelResult:
+def _neutral(ip: str, failure: Literal["rate_limited", "error"]) -> ThreatIntelResult:
     """Return a neutral result indicating a failed or skipped lookup.
 
     Args:
         ip: The IPv4 address that could not be queried.
+        failure: Why the lookup failed; shown per provider, never scored.
 
     Returns:
         A ``ThreatIntelResult`` with zero confidence and source
@@ -64,17 +66,21 @@ def _neutral(ip: str) -> ThreatIntelResult:
         source="virustotal-error",
         tags=[],
         queried_at=datetime.now(timezone.utc),
+        failure=failure,
     )
 
 
 def _neutral_hash(
-    file_hash: str, hash_type: Literal["md5", "sha1", "sha256"]
+    file_hash: str,
+    hash_type: Literal["md5", "sha1", "sha256"],
+    failure: Literal["rate_limited", "error"],
 ) -> FileReputationResult:
     """Return a neutral result indicating a failed or skipped hash lookup.
 
     Args:
         file_hash: The hash that could not be queried.
         hash_type: The digest algorithm implied by *file_hash*'s length.
+        failure: Why the lookup failed; shown per provider, never scored.
 
     Returns:
         A ``FileReputationResult`` with zero confidence and source
@@ -91,6 +97,7 @@ def _neutral_hash(
         tags=[],
         permalink="",
         queried_at=datetime.now(timezone.utc),
+        failure=failure,
     )
 
 
@@ -190,7 +197,7 @@ class VirusTotalClient:
         """
         if not self._api_key:
             _log.warning("VirusTotalClient: no API key configured, skipping lookup for %s", ip)
-            return _neutral(ip)
+            return _neutral(ip, "error")
 
         url = f"{_BASE_URL}/{ip}"
         headers = {"x-apikey": self._api_key}
@@ -204,7 +211,7 @@ class VirusTotalClient:
         # average, so VirusTotal simply abstains for this observable.
         if not self._claim_window(self._rate_limit_sleep):
             _log.info("VirusTotalClient: rate-limit window open, skipping %s", ip)
-            return _neutral(ip)
+            return _neutral(ip, "rate_limited")
 
         try:
             response = requests.get(url, headers=headers, timeout=_TIMEOUT)
@@ -213,7 +220,7 @@ class VirusTotalClient:
             response.raise_for_status()
         except requests.RequestException as exc:
             _log.warning("VirusTotalClient: request failed for %s (%s)", ip, type(exc).__name__)
-            return _neutral(ip)
+            return _neutral(ip, failure_kind(exc))
 
         stats: dict[str, int] = (
             response.json().get("data", {}).get("attributes", {}).get("last_analysis_stats", {})
@@ -261,7 +268,7 @@ class VirusTotalClient:
                 "VirusTotalClient: no API key configured, skipping hash lookup for %s",
                 file_hash,
             )
-            return _neutral_hash(file_hash, hash_type)
+            return _neutral_hash(file_hash, hash_type, "error")
 
         url = f"{_FILES_BASE_URL}/{file_hash}"
         headers = {"x-apikey": self._api_key}
@@ -271,7 +278,7 @@ class VirusTotalClient:
         # skipped hash lookup only affects alerts that carry no verdict.
         if not self._claim_window(self._rate_limit_sleep):
             _log.info("VirusTotalClient: rate-limit window open, skipping hash %s", file_hash)
-            return _neutral_hash(file_hash, hash_type)
+            return _neutral_hash(file_hash, hash_type, "rate_limited")
 
         try:
             response = requests.get(url, headers=headers, timeout=_TIMEOUT)
@@ -284,7 +291,7 @@ class VirusTotalClient:
                 file_hash,
                 type(exc).__name__,
             )
-            return _neutral_hash(file_hash, hash_type)
+            return _neutral_hash(file_hash, hash_type, failure_kind(exc))
 
         try:
             attributes = response.json().get("data", {}).get("attributes", {})
@@ -300,26 +307,30 @@ class VirusTotalClient:
             threat_label = attributes.get("popular_threat_classification", {}).get(
                 "suggested_threat_label"
             )
-            tags = [threat_label] if threat_label else []
+            tags = [threat_label] if isinstance(threat_label, str) and threat_label else []
+
+            return FileReputationResult(
+                file_hash=file_hash,
+                hash_type=hash_type,
+                is_malicious=confidence >= 0.5,
+                confidence=confidence,
+                positives=malicious,
+                total=total,
+                source="virustotal",
+                tags=tags,
+                permalink=f"https://www.virustotal.com/gui/file/{file_hash}",
+                queried_at=datetime.now(timezone.utc),
+            )
         except (ValueError, AttributeError, TypeError) as exc:
             # response.json() raises ValueError on malformed JSON; a
-            # non-dict payload raises AttributeError/TypeError on .get().
+            # non-dict payload raises AttributeError/TypeError on .get(); a count
+            # the result model rejects (a fraction, or a negative that pushes
+            # confidence outside 0 to 1) raises pydantic's ValidationError, also a
+            # ValueError. The route reads a ValueError as bad input, so it must
+            # not escape this method.
             _log.warning(
                 "VirusTotalClient: failed to parse hash response for %s (%s)",
                 file_hash,
                 type(exc).__name__,
             )
-            return _neutral_hash(file_hash, hash_type)
-
-        return FileReputationResult(
-            file_hash=file_hash,
-            hash_type=hash_type,
-            is_malicious=confidence >= 0.5,
-            confidence=confidence,
-            positives=malicious,
-            total=total,
-            source="virustotal",
-            tags=tags,
-            permalink=f"https://www.virustotal.com/gui/file/{file_hash}",
-            queried_at=datetime.now(timezone.utc),
-        )
+            return _neutral_hash(file_hash, hash_type, "error")

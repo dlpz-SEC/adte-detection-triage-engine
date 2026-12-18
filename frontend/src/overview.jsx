@@ -9,7 +9,7 @@ import React from 'react';
 // references/current-claims.md (regenerated from the repos by collect_stats.py).
 // Bump here when the claims file changes.
 const STATS = [
-  { value: '1193', label: 'Automated Tests' },
+  { value: '1295', label: 'Automated Tests' },
   { value: '5 + 2', label: 'Scoring Signals' },
   { value: '2', label: 'SIEM Adapters' },
   { value: '42', label: 'ATT&CK Map Entries' },

@@ -2421,7 +2421,8 @@ def intel() -> Any:
 
     Returns:
         JSON object with ``ip``, ``is_malicious``, ``confidence``,
-        ``source``, ``tags``, ``queried_at`` on success (200).
+        ``source``, ``tags``, ``queried_at``, ``providers`` (one row per
+        provider) and ``resolution`` on success (200).
         ``{"error": "..."}`` on bad input (400) or failure (500).
     """
     ip = request.args.get("ip", "").strip()
@@ -2439,6 +2440,8 @@ def intel() -> Any:
                 "source": r.source,
                 "tags": r.tags,
                 "queried_at": r.queried_at.isoformat() if r.queried_at else None,
+                "providers": [p.model_dump() for p in r.providers],
+                "resolution": r.resolution,
             }
         ), 200
     except ValueError as exc:
@@ -2446,6 +2449,56 @@ def intel() -> Any:
     except Exception as exc:
         _log.error("Intel lookup failed for IP %s (%s)", ip, type(exc).__name__)
         return jsonify({"error": "Intel lookup failed"}), 500
+
+
+@app.route("/api/intel/hash")
+@limiter.limit("4/minute")
+@require_role("analyst")
+def intel_hash() -> Any:
+    """Look up a file hash (MD5, SHA-1 or SHA-256) on VirusTotal.
+
+    Limited to 4 per minute per client address. That caps one caller only:
+    the limits that bound VirusTotal use overall are the VirusTotal client's
+    15-second call spacing and the shared daily quota.
+
+    NIST 800-61 Phase: Detection & Analysis — observable enrichment.
+
+    Query Parameters:
+        hash: Hex digest, case-insensitive; surrounding spaces are ignored.
+
+    Returns:
+        JSON object with ``hash``, ``hash_type``, ``is_malicious``,
+        ``confidence``, ``positives``, ``total``, ``source``, ``tags``,
+        ``permalink``, ``queried_at``, ``providers`` and ``resolution`` (200).
+        ``{"error": "..."}`` with a fixed message on bad input (400, the
+        input is never echoed) or ``"Intel lookup failed"`` (500).
+    """
+    file_hash = request.args.get("hash", "").strip()
+    try:
+        from adte.intel.threat_intel import check_file_hash
+
+        r = check_file_hash(file_hash)
+    except ValueError:
+        return jsonify({"error": "hash must be 32, 40 or 64 hex characters"}), 400
+    except Exception as exc:
+        _log.error("Intel hash lookup failed (%s)", type(exc).__name__)
+        return jsonify({"error": "Intel lookup failed"}), 500
+    return jsonify(
+        {
+            "hash": r.file_hash,
+            "hash_type": r.hash_type,
+            "is_malicious": r.is_malicious,
+            "confidence": r.confidence,
+            "positives": r.positives,
+            "total": r.total,
+            "source": r.source,
+            "tags": r.tags,
+            "permalink": r.permalink,
+            "queried_at": r.queried_at.isoformat() if r.queried_at else None,
+            "providers": [p.model_dump() for p in r.providers],
+            "resolution": r.resolution,
+        }
+    ), 200
 
 
 @app.route("/api/auth-check")

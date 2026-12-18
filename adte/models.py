@@ -12,6 +12,26 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
+class ProviderAnswer(BaseModel):
+    """One provider's answer inside a lookup result (display only, never scored).
+
+    Attributes:
+        provider: Provider name (``abuseipdb``, ``virustotal``, ``otx``).
+        status: ``answered``, ``error``, ``rate_limited`` or ``not_configured``.
+        is_malicious: The provider's verdict; ``None`` when it gave no answer.
+        confidence: The provider's confidence; ``None`` when it gave no answer.
+        tags: Labels the provider returned.
+        detail: Short reason when the provider gave no answer.
+    """
+
+    provider: str
+    status: Literal["answered", "error", "rate_limited", "not_configured"]
+    is_malicious: bool | None = None
+    confidence: float | None = None
+    tags: list[str] = Field(default_factory=list)
+    detail: str = ""
+
+
 class ThreatIntelResult(BaseModel):
     """Result from a threat intelligence lookup.
 
@@ -22,6 +42,9 @@ class ThreatIntelResult(BaseModel):
         source: The intel feed or provider that produced this result.
         tags: Descriptive labels (e.g. 'c2', 'tor-exit', 'scanner').
         queried_at: Timestamp of when the lookup was performed.
+        providers: Per-provider answers, for display; scoring never reads them.
+        resolution: Where the answer came from (live, built-in sample, ...).
+        failure: Why a client's neutral ``-error`` result failed; set by clients only.
     """
 
     ip: str
@@ -30,6 +53,11 @@ class ThreatIntelResult(BaseModel):
     source: str
     tags: list[str] = Field(default_factory=list)
     queried_at: datetime = Field(default_factory=datetime.utcnow)
+    providers: list[ProviderAnswer] = Field(default_factory=list)
+    resolution: (
+        Literal["live", "synthetic", "private", "documentation", "shared_address"] | None
+    ) = None
+    failure: Literal["rate_limited", "error"] | None = None
 
 
 class FileReputationResult(BaseModel):
@@ -50,6 +78,9 @@ class FileReputationResult(BaseModel):
         tags: Descriptive labels (e.g. 'eicar-test', 'trojan').
         permalink: Provider URL for the full report, if any.
         queried_at: Timestamp of when the lookup was performed.
+        providers: Per-provider answers, for display; scoring never reads them.
+        resolution: Where the answer came from (live, built-in sample, ...).
+        failure: Why a client's neutral ``-error`` result failed; set by clients only.
     """
 
     file_hash: str
@@ -62,6 +93,11 @@ class FileReputationResult(BaseModel):
     tags: list[str] = Field(default_factory=list)
     permalink: str = ""
     queried_at: datetime = Field(default_factory=datetime.utcnow)
+    providers: list[ProviderAnswer] = Field(default_factory=list)
+    resolution: (
+        Literal["live", "synthetic", "private", "documentation", "shared_address"] | None
+    ) = None
+    failure: Literal["rate_limited", "error"] | None = None
 
 
 class GeoLocation(BaseModel):

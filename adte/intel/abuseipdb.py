@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from typing import Literal
 
 import requests
 
+from adte.intel._failure import failure_kind
 from adte.models import ThreatIntelResult
 
 _log = logging.getLogger(__name__)
@@ -28,11 +30,12 @@ _TIMEOUT = 10  # seconds
 # returns a client-specific source name so the aggregator can tell which
 # provider failed.  Kept per-module rather than shared to avoid coupling
 # clients to a common util.
-def _neutral(ip: str) -> ThreatIntelResult:
+def _neutral(ip: str, failure: Literal["rate_limited", "error"]) -> ThreatIntelResult:
     """Return a neutral result indicating a failed or skipped lookup.
 
     Args:
         ip: The IPv4 address that could not be queried.
+        failure: Why the lookup failed; shown per provider, never scored.
 
     Returns:
         A ``ThreatIntelResult`` with zero confidence and source
@@ -45,6 +48,7 @@ def _neutral(ip: str) -> ThreatIntelResult:
         source="abuseipdb-error",
         tags=[],
         queried_at=datetime.now(timezone.utc),
+        failure=failure,
     )
 
 
@@ -80,7 +84,7 @@ class AbuseIPDBClient:
         """
         if not self._api_key:
             _log.warning("AbuseIPDBClient: no API key configured, skipping lookup for %s", ip)
-            return _neutral(ip)
+            return _neutral(ip, "error")
 
         params = {"ipAddress": ip, "maxAgeInDays": 90}
         headers = {"Key": self._api_key, "Accept": "application/json"}
@@ -90,7 +94,7 @@ class AbuseIPDBClient:
             response.raise_for_status()
         except requests.RequestException as exc:
             _log.warning("AbuseIPDBClient: request failed for %s (%s)", ip, type(exc).__name__)
-            return _neutral(ip)
+            return _neutral(ip, failure_kind(exc))
 
         data = response.json().get("data", {})
         raw_score: int = data.get("abuseConfidenceScore", 0)

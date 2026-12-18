@@ -164,9 +164,9 @@ Role levels are numeric — higher roles inherit all lower-role access:
 | `senior_analyst` | 2 | `ADTE_API_KEY_SENIOR` | All analyst + `GET /api/config` |
 | `admin` | 3 | `ADTE_API_KEY_ADMIN` | All endpoints + `DELETE /api/verdicts`, `DELETE /api/feedback`, `DELETE /api/cases` |
 
-### All 29 Endpoints at a Glance
+### All 30 Endpoints at a Glance
 
-Regenerated from the `@app.route` decorators in `adte/server.py` (29 route handlers), in source order.
+Regenerated from the `@app.route` decorators in `adte/server.py` (30 route handlers), in source order.
 
 | # | Method | Path | Minimum Role | Rate Limit | Description |
 |---|--------|------|-------------|-----------|-------------|
@@ -195,10 +195,11 @@ Regenerated from the `@app.route` decorators in `adte/server.py` (29 route handl
 | 23 | GET | `/api/cases/<case_id>` | analyst | 60/min | Case detail with member alerts |
 | 24 | DELETE | `/api/cases` | admin | 5/min | Soft-delete all cases |
 | 25 | GET | `/api/intel` | analyst | 30/min | Enrich a single IP against live threat intel sources |
-| 26 | GET | `/api/auth-check` | readonly | 30/min | Verify an API key and return the resolved role |
-| 27 | POST | `/api/auth/login` | public | 10/min | Exchange an API key for an HttpOnly session cookie |
-| 28 | POST | `/api/auth/logout` | public | — | Revoke the current browser session |
-| 29 | GET | `/api/config` | senior_analyst | 10/min | Read safety gate config + API key presence (set / not set) + refused placeholder key names + `llm_available` flag |
+| 26 | GET | `/api/intel/hash` | analyst | 4/min | Look up a file hash (MD5, SHA-1 or SHA-256) on VirusTotal |
+| 27 | GET | `/api/auth-check` | readonly | 30/min | Verify an API key and return the resolved role |
+| 28 | POST | `/api/auth/login` | public | 10/min | Exchange an API key for an HttpOnly session cookie |
+| 29 | POST | `/api/auth/logout` | public | — | Revoke the current browser session |
+| 30 | GET | `/api/config` | senior_analyst | 10/min | Read safety gate config + API key presence (set / not set) + refused placeholder key names + `llm_available` flag |
 
 ---
 

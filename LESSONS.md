@@ -1089,3 +1089,20 @@ process. The Alert Queue is readable in demo mode, so a UI check needs no key co
 **Rule:** `.gitignore:8` lists `CLAUDE.md`, although the workspace CLAUDE.md calls it checked in. Every waiver record and
 convention in it exists only on this disk. Before promising a "separate small commit" of a CLAUDE.md edit, run
 `git ls-files CLAUDE.md`; empty output means there is nothing to commit.
+
+### 2026-12-17 — A message that tells the user what a retry will do is a claim about the cache behind it
+
+**Rule:** when the UI promises something about a retry, test a SECOND call, not only the first response. The Threat Intel
+hash box said "VirusTotal rate limit hit, try again in a minute", but `check_hash` caches every fallback, including a
+rate-limited one, for an hour, so the retry returns the cached object with no HTTP call. All 97 new tests passed because
+none called twice; a fresh reviewer who read the cache code found it. The banner now says a failed lookup can be kept up to
+1 hour. The real fix (do not cache failed hash lookups) changes a cache triage shares, so it is a deferred decision.
+
+### 2026-12-17 — Display-only fields go beside the scoring math, and a mutation check must prove the mutation applied
+
+**Rule:** to add per-provider rows without moving a score, build them from the same results next to the merge and never feed
+them back; prove it with a test that restates the old formula independently, `scripts/parity_probe.py` (identical sha256 on
+all 8 examples, with `PYTHONPATH` forced to the tree under test, or the editable install imports the wrong one), and a
+mutation of the math that makes the pins fail. A mutation script must show it applied (`git diff --stat`) before its test
+run counts: mine silently matched nothing twice (CRLF in a multi-line match, then a pattern that occurs twice), and the
+"unmutated" run looked like a result.
