@@ -52,14 +52,8 @@ Without a login, protected views show an authentication prompt.
   VirusTotal never checked it
   ([`adte/intel/aggregator.py:631-654`](adte/intel/aggregator.py), [details](docs/THREAT_INTEL.md#a-failed-hash-lookup-is-cached-as-no-detections)).
   The Threat Intel view marks such an answer as sample data.
-- **IP fallback.** If every live provider fails or every quota is spent, IP lookups also fall back to
-  the built-in sample feed, cached for 1 hour. It flags the Tor-exit range `185.220.101.0/24` and the
-  hosting range `45.33.32.0/24` as malicious and treats other public IPs as clean, so it can produce
-  false positives and false negatives
-  ([`adte/intel/_mock.py:44-60`](adte/intel/_mock.py)).
-- **User baselines.** Known devices and usual hours come from built-in demo profiles
-  ([`adte/store/user_history.py:21`](adte/store/user_history.py)); any other user gets an empty profile
-  (`:220`).
+- **IP fallback.** If every IP provider fails, a built-in sample feed answers (cached 1 h) and flags two real public ranges.
+- **User baselines.** Known devices and usual hours come from built-in demo profiles; any other user gets an empty one.
 - **Agentic analysis** (natural-language queries, autonomous investigation) is not built. Only a
   placeholder view exists, and it is hidden from the navigation.
 - On the hosted demo the Wazuh Indexer sits on a private VM and no Sentinel credentials are set, so the
