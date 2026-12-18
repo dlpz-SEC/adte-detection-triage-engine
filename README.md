@@ -1,8 +1,15 @@
 # ADTE: Autonomous Detection and Triage Engine
 
+[![CI](https://github.com/dlpz-SEC/adte-detection-triage-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dlpz-SEC/adte-detection-triage-engine/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/website?url=https%3A%2F%2Fautonomousdetection.up.railway.app%2Fhealth&label=live%20demo)](https://autonomousdetection.up.railway.app/#overview)
+[![Python](https://img.shields.io/python/required-version-toml?tomlFilePath=https%3A%2F%2Fraw.githubusercontent.com%2Fdlpz-SEC%2Fadte-detection-triage-engine%2Fmain%2Fpyproject.toml)](pyproject.toml)
+[![License](https://img.shields.io/github/license/dlpz-SEC/adte-detection-triage-engine)](LICENSE)
+
 Triage for security alerts from Wazuh and Microsoft Sentinel. Five weighted signals plus two additive
 ones give each alert a 0 to 100 risk score, a verdict and a per-signal rationale. It recommends
 actions and never executes them.
+
+Python 3.11 · Flask · React · SQLite · Docker · Railway · Wazuh · Sentinel
 
 **Live demo: [autonomousdetection.up.railway.app](https://autonomousdetection.up.railway.app/#overview)**
 
