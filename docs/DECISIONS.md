@@ -369,3 +369,50 @@ The review agents also mutated `adte/engine.py` in place to test those gaps and 
 mutants behind. `engine.py` was restored from `pre-f1f2-fix` and the fix re-applied onto
 clean bytes; the final diff removes only the docstring tier list and the old if/elif ladder.
 See `LESSONS.md` 2026-08-28.
+
+---
+
+## Waiver #3 (2026-12-17) — Per-provider answers on the threat-intel result models
+
+Additive fields on `adte/models.py`, made under David's explicit plan approval for the
+Threat Intel per-provider view (PR #32). `models.py` only. `engine.py`, `adapters/` and
+`decision_policy.py` are untouched. Separate from Waivers #1 and #2 so each can be rolled
+back on its own.
+
+### What changed
+
+- New `ProviderAnswer` model: `provider`, `status` (`answered` / `error` / `rate_limited` /
+  `not_configured`), `is_malicious` and `confidence` (both `None` when the provider gave no
+  answer), `tags`, `detail`.
+- `ThreatIntelResult` and `FileReputationResult` each gain three optional fields, every one
+  with a default: `providers: list[ProviderAnswer]` (empty list), `resolution` (`live`,
+  `synthetic`, `private`, `documentation`, `shared_address`, or `None`) and `failure`
+  (`rate_limited`, `error`, or `None`).
+- Nothing was renamed, removed or retyped, so every existing construction of either result
+  stays valid.
+
+### Why scoring cannot move
+
+The fields exist for display. The aggregator fills `providers` and `resolution` next to its
+merge math and never feeds them back into `avg_confidence`, `is_malicious`, `source` or
+`tags`. The clients set `failure` on their neutral `-error` result only, and its `source`
+string is unchanged, so the aggregator's `-error` filter behaves as before.
+`engine.py` `_build_evidence` copies four keys per IP (`is_malicious`, `confidence`,
+`source`, `tags`) and reads none of the new fields. A search of `adte/` for `.providers`,
+`.resolution` and `.failure` found readers only in the aggregator and the two intel routes.
+
+### Parity
+
+`scripts/parity_probe.py` prints the same sha256 on all eight examples, the four identity
+golden pins (99/83, 99/85, 5/55, 43/57) and the four Wazuh malware demo seeds (73), against
+a clean checkout of `7d7b580` and against the working tree. Rollback is reverting PR #32; no
+rollback tag was cut because the change is additive.
+
+### Deliberately NOT done here
+
+`FileArtifact` and the result models still have no `Field(ge=0)` bounds on the count fields
+(deferred finding D3 of Waiver #2). A VirusTotal body with a negative count that does not
+push confidence outside 0 to 1 still builds a live result with a negative count. The
+hash-lookup client now turns a count the model rejects into an error result instead of
+letting the `ValueError` escape. Adding the bounds is a further `models.py` edit and needs
+its own decision.

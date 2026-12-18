@@ -747,7 +747,7 @@ Every item below is implemented in this repository and covered by the test suite
 
 | Document | What it covers |
 |----------|----------------|
-| [docs/RUNDOWN.md](docs/RUNDOWN.md) | Full project rundown, including the table of all 29 routes with roles and rate limits |
+| [docs/RUNDOWN.md](docs/RUNDOWN.md) | Full project rundown, including the table of all 30 routes with roles and rate limits |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Pipeline and module dependency map |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Threshold logic, confidence formula, design decisions |
 | [docs/SAFETY.md](docs/SAFETY.md) | Safety model and reserved containment gates |
