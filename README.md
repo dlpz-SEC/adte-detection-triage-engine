@@ -502,7 +502,7 @@ environment variables reserved for a future automated-containment layer.
 
 ## Test Coverage
 
-1193 tests across 58 files in `tests/`: unit, integration, adversarial, and golden-parity tests. CI runs them on every push, and `main` accepts only commits that pass.
+1295 tests across 60 files in `tests/`: unit, integration, adversarial, and golden-parity tests. CI runs them on every push, and `main` accepts only commits that pass.
 
 Example verdicts (fresh clone, no API keys, deterministic synthetic intel):
 
@@ -732,11 +732,11 @@ Every item below is implemented in this repository and covered by the test suite
 | Skill | Evidence |
 |-------|----------|
 | **Python 3.11**: full type hints, Google-style docstrings, Pydantic v2 models for every ingested incident and event | entire `adte/` package, `adte/models.py` |
-| **Testing**: 1193 tests; unit, integration, adversarial, and **golden-parity** pins that fail CI on a 1-point scoring drift | `tests/` |
+| **Testing**: 1295 tests; unit, integration, adversarial, and **golden-parity** pins that fail CI on a 1-point scoring drift | `tests/` |
 | **Change control under risk**: rollback tags, additive-only diffs, and sha256 output-parity proofs before and after every edit to scoring-critical code | `docs/archive/PROJECT_PROGRESS.md` |
 | **Concurrency**: `ThreadPoolExecutor` fan-out across providers and IPs, request deadlines, SQLite state that is safe across processes | `adte/intel/aggregator.py`, `adte/intel/threat_intel.py`, `adte/server.py`, `adte/store/` |
 | **Databases**: SQLite with `BEGIN IMMEDIATE` race-safe upserts, lazy schema migrations, indexing, retention pruning | `adte/store/case_store.py` |
-| **API design**: 29 routes (25 under `/api`), RBAC on every data and mutation route, structured JSON errors with 422 for invalid input, CSV / JSON export | `adte/server.py`, `docs/RUNDOWN.md` |
+| **API design**: 30 routes (26 under `/api`), RBAC on every data and mutation route, structured JSON errors with 422 for invalid input, CSV / JSON export | `adte/server.py`, `docs/RUNDOWN.md` |
 | **Frontend**: React single-page app (11 views), esbuild bundling, Chart.js, dark and light theming, a CSP with no inline script or eval and one allowlisted script CDN (SRI-pinned Chart.js) | `frontend/src/app.jsx`, `frontend/index.html` |
 | **DevOps**: multi-stage Docker (Node build, Python runtime), Railway auto-deploy that waits for green CI, branch-protected `main`, environment-variable config | `Dockerfile`, `.railway/railway.ts`, `.github/workflows/ci.yml` |
 | **AI/LLM integration**: Anthropic SDK, prompt-cache marker on the system prompt, response caching, deterministic fallback, advisory-only isolation from the verdict | `adte/llm/` |

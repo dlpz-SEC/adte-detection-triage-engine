@@ -42,13 +42,13 @@ import os
 import threading
 import time
 from datetime import date, datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 
 from adte.intel._mock import _mock_hash_lookup, _mock_lookup
 from adte.intel.abuseipdb import AbuseIPDBClient
 from adte.intel.otx import OTXClient
 from adte.intel.virustotal import VirusTotalClient
-from adte.models import FileReputationResult, ThreatIntelResult
+from adte.models import FileReputationResult, ProviderAnswer, ThreatIntelResult
 
 _log = logging.getLogger(__name__)
 
@@ -242,6 +242,90 @@ def _quota_limit(provider: str, default: int) -> int:
         return default
 
 
+_PROVIDER_CLASSES = {
+    "abuseipdb": AbuseIPDBClient,
+    "virustotal": VirusTotalClient,
+    "otx": OTXClient,
+}
+_BUDGET_SPENT = "daily budget used up"
+_FAILURE_DETAIL = {"rate_limited": "rate limit hit", "error": "request failed"}
+_VT_NOT_CONFIGURED = ProviderAnswer(provider="virustotal", status="not_configured")
+
+
+def _row(client: Any, result: ThreatIntelResult | FileReputationResult | None) -> ProviderAnswer:
+    """Build one provider's display row.  Rows never feed back into scoring.
+
+    Args:
+        client: The provider client that was (or would have been) queried.
+        result: Its result, or ``None`` when its daily budget skipped the call.
+
+    Returns:
+        The provider's row: answered, error, or rate limited.
+    """
+    name = next((n for n, cls in _PROVIDER_CLASSES.items() if isinstance(client, cls)), None)
+    if result is None:
+        return ProviderAnswer(
+            provider=name or "unknown", status="rate_limited", detail=_BUDGET_SPENT
+        )
+    name = name or result.source.removesuffix("-error") or "unknown"
+    if result.source.endswith("-error"):
+        status = result.failure or "error"
+        return ProviderAnswer(provider=name, status=status, detail=_FAILURE_DETAIL[status])
+    return ProviderAnswer(
+        provider=name,
+        status="answered",
+        is_malicious=result.is_malicious,
+        confidence=result.confidence,
+        tags=result.tags,
+    )
+
+
+def _ip_rows(outcomes: list[tuple[Any, ThreatIntelResult | None]]) -> list[ProviderAnswer]:
+    """Rows for an IP lookup: the three known providers in fixed order, then any others.
+
+    Args:
+        outcomes: ``(client, result)`` pairs; ``result`` is ``None`` for a skipped client.
+
+    Returns:
+        One row per known provider (``not_configured`` when it has no client), then
+        rows for clients of an unrecognised type.
+    """
+    rows = [_row(client, result) for client, result in outcomes]
+    known = [
+        next((r for r in rows if r.provider == name), None)
+        or ProviderAnswer(provider=name, status="not_configured")
+        for name in _PROVIDER_CLASSES
+    ]
+    return known + [r for r in rows if r.provider not in _PROVIDER_CLASSES]
+
+
+def _synthetic(ip: str, outcomes: list[tuple[Any, ThreatIntelResult | None]]) -> ThreatIntelResult:
+    """The built-in sample answer for *ip*, with the rows that explain why it was used."""
+    return _mock_lookup(ip).model_copy(
+        update={"resolution": "synthetic", "providers": _ip_rows(outcomes)}
+    )
+
+
+def _synthetic_hash(
+    file_hash: str,
+    hash_type: Literal["md5", "sha1", "sha256"],
+    row: ProviderAnswer,
+) -> FileReputationResult:
+    """The built-in sample answer for a hash, with a row saying why VirusTotal did not answer.
+
+    Args:
+        file_hash: Pre-validated, lowercase hex digest string.
+        hash_type: The digest algorithm implied by *file_hash*'s length.
+        row: VirusTotal's row.
+
+    Returns:
+        The sample result with ``resolution="synthetic"``.
+    """
+    return _mock_hash_lookup(file_hash, hash_type).model_copy(
+        update={"resolution": "synthetic", "providers": [row]}
+    )
+
+
 class ThreatIntelAggregator:
     """Combines results from multiple threat intelligence providers.
 
@@ -385,6 +469,7 @@ class ThreatIntelAggregator:
                 source="private-ip",
                 tags=["private"],
                 queried_at=datetime.now(timezone.utc),
+                resolution="private",
             )
             self._cache[ip] = result
             return result
@@ -392,11 +477,11 @@ class ThreatIntelAggregator:
         # 3. Documentation addresses: deterministic mock in every mode, no
         #    API call, no quota, not cached.
         if _is_documentation(ip):
-            return _mock_lookup(ip)
+            return _mock_lookup(ip).model_copy(update={"resolution": "documentation"})
 
         # 4. Mock-only mode.
         if self._use_mock:
-            result = _mock_lookup(ip)
+            result = _synthetic(ip, [])
             self._cache[ip] = result
             return result
 
@@ -410,6 +495,7 @@ class ThreatIntelAggregator:
                 source="shared-address-space",
                 tags=["cgnat"],
                 queried_at=datetime.now(timezone.utc),
+                resolution="shared_address",
             )
 
         # 6. Live API clients — queried in parallel to minimise latency.
@@ -431,13 +517,15 @@ class ThreatIntelAggregator:
         else:
             live_clients = list(self._clients)
 
+        skipped = [(client, None) for client in self._clients if client not in live_clients]
+
         if not live_clients:
             _log.warning(
                 "ThreatIntelAggregator: all provider daily quotas exhausted; "
                 "serving mock result for %s until UTC midnight",
                 ip,
             )
-            result = _mock_lookup(ip)
+            result = _synthetic(ip, skipped)
             self._cache[ip] = result
             return result
 
@@ -446,6 +534,7 @@ class ThreatIntelAggregator:
         # ThreadPoolExecutor context manager waits for all futures before
         # exiting, so f.result() here never blocks.
         raw_results = [f.result() for f in futures]
+        outcomes = skipped + list(zip(live_clients, raw_results))
         # Each client signals failure by returning source="<name>-error";
         # filter those out before aggregating confidence and tags.
         good = [r for r in raw_results if not r.source.endswith("-error")]
@@ -454,7 +543,7 @@ class ThreatIntelAggregator:
             _log.warning(
                 "ThreatIntelAggregator: all sources failed for %s; falling back to mock", ip
             )
-            result = _mock_lookup(ip)
+            result = _synthetic(ip, outcomes)
             self._cache[ip] = result
             return result
 
@@ -479,6 +568,8 @@ class ThreatIntelAggregator:
             source=",".join(r.source for r in good),
             tags=merged_tags,
             queried_at=datetime.now(timezone.utc),
+            resolution="live",
+            providers=_ip_rows(outcomes),
         )
         self._cache[ip] = result
         return result
@@ -518,7 +609,7 @@ class ThreatIntelAggregator:
 
         # 2. Pure mock mode.
         if self._use_mock:
-            result = _mock_hash_lookup(file_hash, hash_type)
+            result = _synthetic_hash(file_hash, hash_type, _VT_NOT_CONFIGURED)
             self._cache[cache_key] = result
             return result
 
@@ -528,13 +619,22 @@ class ThreatIntelAggregator:
         # of a missing _quotas list).
         vt_client = getattr(self, "_vt_client", None)
         vt_quota = getattr(self, "_vt_quota", None)
-        if vt_client is None or vt_quota is None or not vt_quota.try_acquire():
+        if vt_client is None or vt_quota is None:
             _log.info(
-                "ThreatIntelAggregator: VirusTotal unavailable for hash lookup "
+                "ThreatIntelAggregator: VirusTotal not configured for hash lookup "
                 "of %s; serving mock result",
                 file_hash,
             )
-            result = _mock_hash_lookup(file_hash, hash_type)
+            result = _synthetic_hash(file_hash, hash_type, _VT_NOT_CONFIGURED)
+            self._cache[cache_key] = result
+            return result
+        if not vt_quota.try_acquire():
+            _log.info(
+                "ThreatIntelAggregator: VirusTotal daily budget used up for hash "
+                "lookup of %s; serving mock result",
+                file_hash,
+            )
+            result = _synthetic_hash(file_hash, hash_type, _row(vt_client, None))
             self._cache[cache_key] = result
             return result
 
@@ -545,9 +645,11 @@ class ThreatIntelAggregator:
                 "ThreatIntelAggregator: VirusTotal hash lookup failed for %s; falling back to mock",
                 file_hash,
             )
-            result = _mock_hash_lookup(file_hash, hash_type)
+            result = _synthetic_hash(file_hash, hash_type, _row(vt_client, live_result))
         else:
-            result = live_result
+            result = live_result.model_copy(
+                update={"resolution": "live", "providers": [_row(vt_client, live_result)]}
+            )
 
         self._cache[cache_key] = result
         return result

@@ -15,9 +15,11 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from typing import Literal
 
 import requests
 
+from adte.intel._failure import failure_kind
 from adte.models import ThreatIntelResult
 
 _log = logging.getLogger(__name__)
@@ -29,11 +31,12 @@ _TIMEOUT = 10  # seconds
 # _neutral() mirrors the same helper in abuseipdb.py and virustotal.py.
 # Each copy uses a different source string so the aggregator can identify
 # which provider failed.  See abuseipdb._neutral for the rationale.
-def _neutral(ip: str) -> ThreatIntelResult:
+def _neutral(ip: str, failure: Literal["rate_limited", "error"]) -> ThreatIntelResult:
     """Return a neutral result indicating a failed or skipped lookup.
 
     Args:
         ip: The IPv4 address that could not be queried.
+        failure: Why the lookup failed; shown per provider, never scored.
 
     Returns:
         A ``ThreatIntelResult`` with zero confidence and source
@@ -46,6 +49,7 @@ def _neutral(ip: str) -> ThreatIntelResult:
         source="otx-error",
         tags=[],
         queried_at=datetime.now(timezone.utc),
+        failure=failure,
     )
 
 
@@ -93,7 +97,7 @@ class OTXClient:
             response.raise_for_status()
         except requests.RequestException as exc:
             _log.warning("OTXClient: request failed for %s (%s)", ip, type(exc).__name__)
-            return _neutral(ip)
+            return _neutral(ip, failure_kind(exc))
 
         pulse_info: dict = response.json().get("pulse_info", {})
         pulse_count: int = pulse_info.get("count", 0)

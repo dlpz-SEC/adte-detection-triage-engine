@@ -2602,6 +2602,147 @@ import OverviewPage from './overview.jsx';
 
     const TAGS_VISIBLE_DEFAULT = 5;
 
+    const PROVIDER_LABEL = { abuseipdb: 'AbuseIPDB', virustotal: 'VirusTotal', otx: 'OTX' };
+    const PROVIDER_STATUS_BADGE = { answered: 'badge-success', error: 'badge-high', rate_limited: 'badge-medium', not_configured: 'badge-low' };
+
+    // Says where a lookup answer came from: live providers, the built-in sample, or a reserved address.
+    function ResolutionNote({ resolution }) {
+      if (resolution === 'live') {
+        return (
+          <div style={{ padding: '0 16px 14px', fontSize: 'var(--fs-small)', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+            MALICIOUS = a provider that answered flagged it, or the average of answering providers is 50%+. CLEAN = none that answered flagged it. Errored, rate-limited or unconfigured providers give no opinion.
+          </div>
+        );
+      }
+      if (resolution === 'synthetic') {
+        return (
+          <Banner tone="warn" label="SAMPLE DATA" style={{ margin: '0 16px 14px' }}>
+            No live provider answered. This verdict is from the built-in sample feed, not from a provider. CLEAN here means no match in the sample.
+          </Banner>
+        );
+      }
+      if (resolution) {
+        return (
+          <Banner tone="neutral" label="RESERVED ADDRESS" style={{ margin: '0 16px 14px' }}>
+            Reserved address, not looked up. No provider was asked, so this verdict is not a reputation check.
+          </Banner>
+        );
+      }
+      return null;
+    }
+
+    // One row per provider: its status, and its own verdict when it answered.
+    function ProviderRows({ providers }) {
+      if (!providers || providers.length === 0) return null;
+      return (
+        <div style={{ padding: '0 16px 14px' }}>
+          <div className="micro-label" style={{ marginBottom: 6 }}>PROVIDER ANSWERS</div>
+          {providers.map(p => (
+            <div key={p.provider} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--border)' }}>
+              <span className="mono" style={{ minWidth: 92, fontSize: 'var(--fs-body)' }}>{PROVIDER_LABEL[p.provider] || p.provider}</span>
+              <span className={`badge ${PROVIDER_STATUS_BADGE[p.status]}`}>{p.status.replace('_', ' ').toUpperCase()}</span>
+              {p.status === 'answered' && (
+                <>
+                  <span className={`badge ${p.is_malicious ? 'badge-critical' : 'badge-low'}`}>{p.is_malicious ? 'FLAGGED' : 'NOT FLAGGED'}</span>
+                  <span className="mono" style={{ fontSize: 'var(--fs-small)', color: 'var(--text-secondary)' }}>{(p.confidence * 100).toFixed(0)}%</span>
+                  {p.tags.slice(0, TAGS_VISIBLE_DEFAULT).map(t => <span key={t} className="badge badge-low">{t}</span>)}
+                  {p.tags.length > TAGS_VISIBLE_DEFAULT && <span style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)' }}>+{p.tags.length - TAGS_VISIBLE_DEFAULT} more</span>}
+                </>
+              )}
+              {p.detail && <span style={{ fontSize: 'var(--fs-small)', color: 'var(--text-muted)' }}>{p.detail}</span>}
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    function HashLookup() {
+      const [hash, setHash] = useState('');
+      const [res, setRes] = useState(null);
+      const [err, setErr] = useState(null);
+      const [loading, setLoading] = useState(false);
+
+      const lookup = () => {
+        if (!hash.trim()) return;
+        setLoading(true); setErr(null); setRes(null);
+        fetch(`${API_BASE}/api/intel/hash?hash=${encodeURIComponent(hash.trim())}`, { headers: authHeaders() })
+          .then(r => r.json().then(d => ({ ok: r.ok, d })))
+          .then(({ ok, d }) => (ok ? setRes(d) : setErr(d.error || 'Lookup failed')))
+          .catch(() => setErr('Network error — is the server running?'))
+          .finally(() => setLoading(false));
+      };
+
+      const vt = res && res.providers[0];
+      const limited = vt && vt.status === 'rate_limited';
+      const color = res && res.is_malicious ? 'var(--critical)' : 'var(--success)';
+
+      return (
+        <>
+          <div className="micro-label" style={{ marginBottom: 12 }}>FILE HASH LOOKUP</div>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
+            <input
+              type="text" value={hash} onChange={e => setHash(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && lookup()}
+              placeholder="MD5, SHA-1 or SHA-256 hash"
+              className="mono" style={{ flex: 1, fontSize: 'var(--fs-body)' }}
+            />
+            <button className="btn btn-primary" style={{ whiteSpace: 'nowrap' }} onClick={lookup} disabled={loading || !hash.trim()}>
+              {loading ? 'Loading…' : 'Look up'}
+            </button>
+          </div>
+          {err && <Banner tone="warn" label="ERROR" style={{ marginBottom: 16 }}>{err}</Banner>}
+          {limited && (
+            <Banner tone="warn" label="NO VERDICT" style={{ marginBottom: 16 }}>
+              {vt.detail.startsWith('daily') ? 'VirusTotal daily budget used up, resets at 00:00 UTC.' : 'VirusTotal rate limit hit.'} A failed lookup can be kept for up to 1 hour, so trying again may show this same answer.
+            </Banner>
+          )}
+          {res && !limited && (
+            <div className="panel" style={{ marginBottom: 20 }}>
+              <div style={{ padding: '16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <span className="mono" style={{ fontSize: 'var(--fs-body)', wordBreak: 'break-all' }}>{res.hash}</span>
+                <span className={`badge ${res.is_malicious ? 'badge-critical' : 'badge-success'}`} style={{ fontSize: 'var(--fs-small)', padding: '4px 12px' }}>
+                  {res.is_malicious ? 'MALICIOUS' : 'CLEAN'}
+                </span>
+              </div>
+              <div className="panel-body" style={{ display: 'flex', flexWrap: 'wrap', gap: 20 }}>
+                <div>
+                  <div className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)', marginBottom: 4 }}>ENGINES</div>
+                  <span className="mono" style={{ fontSize: 'var(--fs-body)', color, fontWeight: 600 }}>
+                    {res.total ? `${res.positives} of ${res.total}` : '—'}
+                  </span>
+                </div>
+                <div>
+                  <div className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)', marginBottom: 4 }}>CONFIDENCE</div>
+                  <span className="mono" style={{ fontSize: 'var(--fs-body)', color, fontWeight: 600 }}>{(res.confidence * 100).toFixed(0)}%</span>
+                </div>
+                <div>
+                  <div className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)', marginBottom: 4 }}>SOURCE</div>
+                  <span className="mono" style={{ fontSize: 'var(--fs-small)', color: 'var(--text-secondary)' }}>{res.source}</span>
+                </div>
+              </div>
+              {res.tags.length > 0 && (
+                <div style={{ padding: '0 16px 14px', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {res.tags.map(t => <span key={t} className={`badge ${res.is_malicious ? 'badge-critical' : 'badge-low'}`}>{t}</span>)}
+                </div>
+              )}
+              <ResolutionNote resolution={res.resolution} />
+              {res.resolution === 'synthetic' && (
+                <div style={{ padding: '0 16px 14px', fontSize: 'var(--fs-caption)', color: 'var(--text-muted)' }}>
+                  A sample answer is kept for up to 1 hour, so a repeat lookup may not try VirusTotal again.
+                </div>
+              )}
+              <ProviderRows providers={res.providers} />
+              {res.resolution === 'live' && res.permalink.startsWith('https://www.virustotal.com/') && (
+                <div style={{ padding: '0 16px 14px' }}>
+                  <a className="link" href={res.permalink} target="_blank" rel="noopener noreferrer">Full report on VirusTotal</a>
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      );
+    }
+
     function IntelView({ intelIp, setIntelIp, intelResult, setIntelResult, intelLoading, setIntelLoading, intelError, setIntelError, intelHistory, setIntelHistory, autoLookupTrigger, result }) {
       const IP_REGEX = /\b(?:\d{1,3}\.){3}\d{1,3}\b/;
       const IP_REGEX_G = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
@@ -2653,7 +2794,7 @@ import OverviewPage from './overview.jsx';
 
       return (
         <div className="view view--narrow">
-          <ViewIntro description="Check an IPv4 address's reputation. Any IP link in the queue, a case or a triage result opens here and runs the lookup for you." />
+          <ViewIntro description="Check an IPv4 address's reputation, with each provider's own answer listed under the verdict, or look up a file hash. Any IP link in the queue, a case or a triage result opens here and runs the lookup for you." />
           {/* IP Reputation Signal — from last triage */}
           {result && (
             <>
@@ -2781,12 +2922,14 @@ import OverviewPage from './overview.jsx';
                   </div>
                 );
               })()}
+              <ResolutionNote resolution={intelResult.resolution} />
+              <ProviderRows providers={intelResult.providers} />
             </div>
           )}
 
           {!result && !intelResult && !intelError && !intelLoading && intelHistory.length === 0 && (
             <EmptyState title="No lookups yet"
-              hint="Try 198.51.100.23. Documentation addresses like it always answer from the built-in sample data, so they use no provider quota." />
+              hint="Try 198.51.100.23. Documentation addresses like it always answer from the built-in sample data, so they use no provider quota. For a file hash, try 44d88612fea8a8f36de82e1278abb02f (the EICAR test file)." />
           )}
 
           {intelHistory.length > 0 && (
@@ -2799,12 +2942,20 @@ import OverviewPage from './overview.jsx';
                   <span className={`badge ${h.is_malicious ? 'badge-critical' : 'badge-success'}`}>
                     {h.is_malicious ? 'MALICIOUS' : 'CLEAN'}
                   </span>
+                  {h.resolution && h.resolution !== 'live' && (
+                    <span className="badge badge-medium" title={h.resolution === 'synthetic' ? 'Built-in sample data, not a live provider answer' : 'Reserved address, not looked up'}>
+                      {h.resolution === 'synthetic' ? 'SAMPLE' : 'RESERVED'}
+                    </span>
+                  )}
                   <span className="mono" style={{ fontSize: 'var(--fs-caption)', color: 'var(--text-muted)' }}>{(h.confidence * 100).toFixed(0)}%</span>
                   <span style={{ fontSize: 'var(--fs-small)', color: 'var(--text-muted)' }}>›</span>
                 </div>
               ))}
             </div>
           )}
+
+          <div style={{ borderTop: '1px solid var(--border)', margin: '16px 0' }} />
+          <HashLookup />
         </div>
       );
     }
