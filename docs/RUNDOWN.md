@@ -375,6 +375,25 @@ There is no execution layer today, so these gates enforce nothing — the table 
 
 ---
 
+### Incident Drill (API only, no UI)
+
+`adte/simulation/` generates a seeded, deterministic attack scenario, triages every alert through the
+real pipeline, and grades the outcome. Scenarios: `password-spray` (intro), `identity-exfil`
+(intermediate) and `malware-spread` (advanced), each with low, medium or high benign noise and an
+optional integer seed; a drill is capped at 25 alerts (`MAX_DRILL_ALERTS`, `adte/simulation/schema.py`).
+Routes are in the endpoint table above; `POST /api/drill/report` regenerates the run from its seed and
+is the only place ground truth leaves the server.
+
+Isolation from production data:
+- Drill verdicts use the reserved incident ID prefix `DRILL-` and are hidden from verdict history and
+  statistics unless `include_drills=true`.
+- A caller-supplied incident ID starting with `DRILL-` is rejected with 422 on triage, batch and
+  feedback (`adte/server.py`, `_is_reserved_drill_id`).
+- Drill cases live in a per-request temporary store and never reach `/api/cases`; drill alerts cannot
+  be submitted as feedback, so they never reach the false-positive registry.
+- Generated IPs come from reserved ranges (RFC 5737, RFC 6598, `10.20.0.0/24`), so a drill makes no
+  live threat-intel calls (`adte/simulation/generator.py`).
+
 ### Feedback Loop
 
 - Analysts mark any verdict as **FP** (false positive) or **TP** (true positive) via the UI or `POST /api/feedback`.
