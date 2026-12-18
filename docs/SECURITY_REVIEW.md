@@ -4,10 +4,8 @@ The threat model behind these findings: **alert data is attacker-authored by con
 triage endpoint accepts analyst-pasted JSON, so no field from a security information and event
 management (SIEM) system is trusted.
 
-The first four columns moved here unchanged from the README. The last column was added on 2026-12-17:
-for each row, where the fix is in the code today. To report a new vulnerability, see
-[SECURITY.md](../SECURITY.md). For the hosting-platform incident of October 2026, see
-[docs/incidents/2026-10-21-railway-env-var-exposure.md](incidents/2026-10-21-railway-env-var-exposure.md).
+The last column gives, for each row, where the fix is in the code (checked 2026-12-17). To report a new
+vulnerability, see [SECURITY.md](../SECURITY.md).
 
 | ID | Severity | Finding | Status | Checked against the code (2026-12-17) |
 |----|----------|---------|--------|----------------------------------------|

@@ -29,10 +29,8 @@ Without a login, protected views show an authentication prompt.
 - Reads alerts from Wazuh (live Indexer query, or a pasted raw alert), Microsoft Sentinel (live
   workspace query, or a pasted incident) or the canonical JSON schema, and normalizes them into one
   schema inspired by the Open Cybersecurity Schema Framework (OCSF).
-- Enriches with threat intelligence, a false-positive registry and per-user history, scores, assigns a
-  verdict, writes every verdict to a SQLite audit log, and groups related alerts into cases.
-- Is deterministic: the same incident, threat-intel answers and case state give the same score,
-  rationale and recommended action.
+- Is deterministic: the same incident, threat-intel answers, false-positive registry and case state give
+  the same score, rationale and recommended action.
 - Adds an optional Claude-written narrative (`use_llm`, needs `ANTHROPIC_API_KEY`) after the verdict is
   final. It cannot change the verdict.
 - **Never acts.** No code path in `adte/` changes a SIEM, identity provider or host. Every medium or
@@ -46,21 +44,29 @@ Without a login, protected views show an authentication prompt.
   geolocation or MFA outcome, so those two signals skip and their weight moves to the other three. A
   host alert whose only evidence is an unknown device scores about 33 (medium) within baseline hours.
   The four malware demo alerts score 73, 78, 81 and 83 when triaged in order, because of the
-  file-reputation signal and as later alerts join the same case.
+  file-reputation signal and as later alerts join the same case (the queue only peeks at cases, so it
+  shows 73 for all four).
 - **VirusTotal.** If a file-hash lookup is rate-limited, fails, or finds the daily quota spent, ADTE
   answers from a small built-in sample table instead. A hash not in that table comes back as no
   detections and scores 0, and that answer is cached for 1 hour, so a file can show clean when
   VirusTotal never checked it
-  ([`adte/intel/aggregator.py:643-654`](adte/intel/aggregator.py), [details](docs/THREAT_INTEL.md#a-failed-hash-lookup-is-cached-as-no-detections)).
+  ([`adte/intel/aggregator.py:631-654`](adte/intel/aggregator.py), [details](docs/THREAT_INTEL.md#a-failed-hash-lookup-is-cached-as-no-detections)).
   The Threat Intel view marks such an answer as sample data.
+- **IP fallback.** If every live provider fails or every quota is spent, IP lookups also fall back to
+  the built-in sample feed, cached for 1 hour. It flags the Tor-exit range `185.220.101.0/24` and the
+  hosting range `45.33.32.0/24` as malicious and treats other public IPs as clean, so it can produce
+  false positives and false negatives
+  ([`adte/intel/_mock.py:44-60`](adte/intel/_mock.py)).
+- **User baselines.** Known devices and usual hours come from built-in demo profiles
+  ([`adte/store/user_history.py:21`](adte/store/user_history.py)); any other user gets an empty profile
+  (`:220`).
 - **Agentic analysis** (natural-language queries, autonomous investigation) is not built. Only a
   placeholder view exists, and it is hidden from the navigation.
 - On the hosted demo the Wazuh Indexer sits on a private VM and no Sentinel credentials are set, so the
   queue serves the 8-alert demo seed. Live pulls run where those are reachable.
-- The CLI's `--input` takes one incident file per run. The API and UI batch up to 25 alerts
-  (`POST /api/triage/batch`).
-- Case correlation and the cluster-context signal run only in the web API, not the CLI.
-- The Incident Drill has no UI; it is API only.
+- The CLI's `--input` takes one incident file per run, and the CLI has no case correlation or
+  cluster-context signal. The API and UI batch up to 25 alerts (`POST /api/triage/batch`). The Incident
+  Drill is API only.
 
 ## Quick start
 
@@ -92,9 +98,9 @@ triage included, returns 403. Set a key in `.env` (see `.env.example`; template 
 
 ```
 alert or incident (Wazuh, Sentinel, canonical JSON; source auto-detected)
-  -> normalize    one OCSF-inspired schema; an input severity is rejected
+  -> normalize    one OCSF-inspired schema; a severity supplied on canonical input is rejected
   -> case peek    read-only look at open cases (web API only)
-  -> enrich       threat intel (IP and file hash), user history, false-positive registry
+  -> enrich       threat intel (IP and file hash), user baseline, false-positive registry
   -> score        5 core signals, 0 to 100, plus two additive signals, capped at 100
   -> verdict      LOW, MEDIUM or HIGH with a per-signal rationale and a recommended action
   -> audit, case  verdict written to SQLite, then joined to a case (web API only)
@@ -105,15 +111,15 @@ The CLI runs normalize through verdict. Details: [docs/ARCHITECTURE.md](docs/ARC
 | Signal | Weight | What it checks |
 |--------|--------|----------------|
 | Impossible travel | 30 | A location change faster than a person can travel |
-| MFA fatigue | 25 | Repeated multi-factor authentication (MFA) push denials, then an approval |
+| MFA fatigue | 25 | Three or more multi-factor authentication (MFA) push denials in 10 minutes; a later approval raises confidence |
 | IP reputation | 20 | AbuseIPDB, VirusTotal and AlienVault OTX answers for the source IP |
 | Device novelty | 15 | A device never seen for this user |
 | Login hour anomaly | 10 | Activity outside the user's baseline hours |
 | File reputation (additive) | up to +40 | A malware verdict for a file in the alert: Wazuh's embedded VirusTotal result, or an ADTE hash lookup |
 | Cluster context (additive) | up to +15 | Related alerts in a case: +5 for one sibling, +8 for two, +10 for three or more, +5 more for an ascending kill chain |
 
-The five core weights sum to 100. A signal with no evaluable data skips, and its weight is spread over
-the others so the full range stays reachable. The additive signals enter only when their evidence
+The five core weights sum to 100. Travel and MFA skip when the alert has no geolocation or MFA outcome,
+and their weight is spread over the other three so the full range stays reachable. The additive signals enter only when their evidence
 exists, and they can raise a score but never lower one; an alert with neither scores exactly as the
 five-signal engine does. Thresholds and the confidence formula: [docs/DECISIONS.md](docs/DECISIONS.md).
 
@@ -161,15 +167,15 @@ against VirusTotal. All keys are optional (`ADTE_ABUSEIPDB_KEY`, `ADTE_VT_API_KE
 Threat Intel view shows each provider's own answer (answered, error, rate limited or not configured)
 and where the answer came from (live, built-in sample, private, documentation or shared address), and
 has a file-hash box backed by `GET /api/intel/hash` (analyst, 4 per minute). Lookups never sleep
-through a provider's rate limit, are capped at 25 live IPs per alert, and run under 20 second (single
-triage) and 45 second (batch) deadlines. Bounds, quotas and the cache: [docs/THREAT_INTEL.md](docs/THREAT_INTEL.md).
+through a provider's rate limit, are capped at 25 live IPs per alert, and start no new lookup after 20
+seconds (single triage) or 45 seconds (batch). Bounds, quotas and the cache: [docs/THREAT_INTEL.md](docs/THREAT_INTEL.md).
 
 **ATT&CK and NIST.** Technique IDs in a Wazuh alert's `rule.mitre.id` are ingested as they are. Fired
 signals and rule text are mapped through a 42-entry technique map
-(`adte/data/mitre_technique_map.yaml`), served at the public `GET /api/mitre/map`. Each verdict carries
-`mitre_details` with a `source` of `signal`, `native` or `rule_text`, and the NIST SP 800-61 phase.
+(`adte/data/mitre_technique_map.yaml`), served at the public `GET /api/mitre/map`. Each API triage response
+carries `mitre_details` with a `source` of `signal`, `native` or `rule_text`, and the NIST SP 800-61 phase.
 
-**Cases.** Every alert triaged through the API joins an open case when it shares a source IP, user or
+**Cases.** Every alert triaged by `/api/triage` or `/api/triage/batch` joins an open case when it shares a source IP, user or
 file hash with alerts from the last 60 minutes. Wazuh's `system` pseudo-users never correlate by user.
 A strictly ascending ATT&CK tactic progression across at least 3 tactics and 2 alerts flags a kill
 chain. A case-store failure returns `"case": null` and never fails the triage; cases idle for 30 days
@@ -182,26 +188,29 @@ public; `POST /api/drill/run` and `/api/drill/report` need the analyst role). Dr
 
 ## Security controls
 
-Alert data is treated as attacker-authored, so no SIEM field is trusted.
+Alert fields are treated as attacker-controlled input, and these controls limit what they can reach.
 
 - **Access:** four roles (read-only, analyst, senior analyst, admin) guard the data routes; only the
-  examples, the ATT&CK map, the drill scenario list, health and login are open. Keys are compared in
+  examples, the ATT&CK map, the drill scenario list, health, version, login and logout are open. Keys are compared in
   constant time, sessions in SQLite are bound to the key that opened them, and template keys are refused.
-- **Web:** a Content Security Policy with no inline script or `eval` and one allowlisted script CDN
-  (Chart.js, integrity-pinned), HSTS, `nosniff`, `X-Frame-Options: DENY`, a request-origin check against
-  cross-site request forgery, a 1 MB body cap, and rate limits on the data and login routes.
+- **Web:** a Content Security Policy with no inline script or `eval` and one allowlisted script host
+  (`cdnjs.cloudflare.com`; the Chart.js tag is integrity-pinned), HSTS, `nosniff`, `X-Frame-Options: DENY`, a request-origin check against
+  cross-site request forgery, `SameSite=Strict` session cookies, cross-origin requests denied unless
+  `ADTE_CORS_ORIGINS` is set, a 1 MB body cap, and rate limits on the data and login routes.
 - **Outputs:** a VirusTotal link from an alert renders only if it is `https` on a VirusTotal host.
 - **LLM:** the prompt holds the verdict and a sanitized, length-capped rationale inside untrusted-data
   delimiters, and the verdict is computed first.
 - **Network:** the Wazuh Indexer URL must be `http` or `https` and may not be a cloud-metadata host
   name or a link-local IP (checked by literal host, with no DNS lookup); every outbound call has a
   timeout; `/api/config` reports whether a key is set, never its value.
-- **Secrets:** `.env` is gitignored and gitleaks runs in pre-commit.
+- **Secrets:** `.env` is gitignored and gitleaks runs in the local pre-commit hook (CI skips it).
 
 Review findings and where each fix lives: [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md). The
 October 2026 hosting-platform incident:
-[postmortem](docs/incidents/2026-10-21-railway-env-var-exposure.md). Reporting a vulnerability:
-[SECURITY.md](SECURITY.md).
+[postmortem](docs/incidents/2026-10-21-railway-env-var-exposure.md), with a
+[Sigma rule](detections/sigma/wazuh_indexer_auth_unexpected_source.yml),
+[hunt queries](docs/incidents/hunt/indexer-auth-queries.md) and a
+[secret-rotation runbook](docs/runbooks/secret-rotation.md).
 
 ## Testing and change control
 
@@ -209,11 +218,11 @@ October 2026 hosting-platform incident:
 - CI (`.github/workflows/ci.yml`) runs on every push: pre-commit, tests, a check that the README and
   Overview page test counts do not exceed what pytest collects (`tools/check_public_claims.py`), and the
   frontend build. `main` requires the two checks to pass, up to date with `main`, administrators included.
-- Scoring is pinned: the four example verdicts above are golden-pinned, and `scripts/parity_probe.py`
-  hashes the full output of all eight examples so a change can be shown not to move any score.
+- `scripts/parity_probe.py` hashes the full output of all eight examples, so a change can be shown not
+  to move any score.
 - Edits to `adte/engine.py`, `adte/models.py` and `adte/adapters/` need a recorded decision first, with
-  a rollback tag and byte-identical example output ([CONTRIBUTING.md](CONTRIBUTING.md); the decisions
-  are in [docs/DECISIONS.md](docs/DECISIONS.md)).
+  a rollback tag and byte-identical example output ([CONTRIBUTING.md](CONTRIBUTING.md); recorded in
+  [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/archive/PROJECT_PROGRESS.md](docs/archive/PROJECT_PROGRESS.md)).
 - Built with AI-assisted drafting and scaffolding. Signal weights, thresholds and architecture are
   the author's decisions.
 
@@ -223,7 +232,7 @@ October 2026 hosting-platform incident:
 |----------|----------------|
 | [docs/RUNDOWN.md](docs/RUNDOWN.md) | Project rundown and the table of all 30 routes with roles and rate limits |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Pipeline and module dependency map |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | Thresholds, confidence formula, design decisions, change-control waivers |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Thresholds, confidence formula, design decisions, later change-control waivers |
 | [docs/THREAT_INTEL.md](docs/THREAT_INTEL.md) | Lookup rules, limits, deadlines, quotas, cache |
 | [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) | Findings and where each fix lives |
 | [docs/SAFETY.md](docs/SAFETY.md) | Safety model and reserved containment gates |

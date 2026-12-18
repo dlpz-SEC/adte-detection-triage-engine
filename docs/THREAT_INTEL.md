@@ -37,14 +37,12 @@ VirusTotal only; AbuseIPDB and OTX are IP feeds.
   an alert's IPs are looked up in parallel (`MAX_PARALLEL_LOOKUPS`, `threat_intel.py:47`).
 - **Confidence:** averaged across the sources that answered without error.
 - **`is_malicious`:** true if any source flags the IP, or if the average confidence is 0.5 or higher.
-- **Tags:** merged and deduplicated. **Source:** the answering providers' names, comma-joined.
 - **Fallback:** if every configured source errors, or every daily quota is spent, the built-in sample
   answers and a warning is logged.
 - **Private IPs:** `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16` answer
   `private-ip` with no API call (`aggregator.py:57-60`, `:464`).
 - **Documentation IPs:** the RFC 5737 blocks (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`)
-  always answer from the built-in sample, even with live keys, and spend no quota. The bundled examples
-  use them so they score the same in every mode.
+  always answer from the built-in sample, even with live keys, and spend no quota.
 - **Shared address space:** RFC 6598 `100.64.0.0/10` (carrier-grade NAT, overlay networks such as
   Tailscale) is never sent to a live provider. With live keys it gets a neutral `shared-address-space`
   answer; without keys the built-in sample answers it.
@@ -54,8 +52,7 @@ VirusTotal only; AbuseIPDB and OTX are IP feeds.
 Threat-intel code must never block the request thread. VirusTotal public keys allow 4 requests per
 minute. When a lookup would land inside that window, the VirusTotal client **abstains** for that
 observable and returns an error result that the aggregator leaves out of the average, so the other
-providers still answer (`virustotal.py:45`, `:164`). Sleeping through the window would hold a request
-thread for minutes on an alert with many observables.
+providers still answer (`virustotal.py:45`, `:164`; see P32-2 in [SECURITY_REVIEW.md](SECURITY_REVIEW.md)).
 
 - At most 25 live IP lookups per alert (`MAX_LIVE_LOOKUPS_PER_ALERT`, `threat_intel.py:42`); IPs over
   the cap get a neutral `lookup-cap` answer.
@@ -76,7 +73,8 @@ from the built-in sample table (`aggregator.py:631-648`). A hash that is not in 
 the EICAR test file in three digest forms and one demo hash, `_mock.py:140-164`) comes back as
 `is_malicious=false`, confidence 0, source `synthetic-no-match` (`_mock.py:206-217`). That answer is
 stored in the same cache for 1 hour (`aggregator.py:638`, `:654`), so a later call inside the hour does
-not ask VirusTotal again, and a file can look clean when VirusTotal never checked it. Triage reads only
-`is_malicious` from this answer (`engine.py:861-868`), so it scores 0, the same as a clean file.
+not ask VirusTotal again, and a file can look clean when VirusTotal never checked it. Triage scores this
+answer from `is_malicious` and `confidence` (`engine.py:861-873`); a no-match answer has confidence 0, so
+it scores 0, the same as a clean file.
 The Threat Intel view and `/api/intel/hash` mark such an answer `resolution: synthetic` with a
 `rate_limited` or `error` row for VirusTotal.

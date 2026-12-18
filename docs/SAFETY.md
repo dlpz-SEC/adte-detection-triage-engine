@@ -38,8 +38,8 @@ action on them.
 ## Reserved: execution-layer configuration (not currently enforced)
 
 The following environment variables and the **Safety Gates** UI panel document
-the *intended* gating model for a future automated-containment layer (see the
-section 2 of `CONTRIBUTING.md`). **They are surfaced read-only and do not
+the *intended* gating model for a future automated-containment layer (see
+`CONTRIBUTING.md`, section 2). **They are surfaced read-only and do not
 gate anything today**, because ADTE performs no automated actions:
 
 | Variable | Default | Reserved purpose |
