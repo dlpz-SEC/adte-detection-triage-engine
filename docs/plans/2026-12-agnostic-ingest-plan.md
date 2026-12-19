@@ -55,9 +55,30 @@ Signals each source would feed under (b) (inference from the table):
 - Enforce it **per alert, not per source**: an alert that lacks user or device ID gets a 422 that
   names the missing field and the mapping. This also covers Elastic's "if present" fields.
 - **Okta gate (build step 0).** Before writing the Okta mapping, confirm from Okta's own schema or
-  a published sample that authentication events carry a device ID. If it is confirmed, keep Okta.
-  If it is not, keep Okta but accept only device-bearing events, and state that limit in the README
-  and in O2's corpus. Swapping Okta out would lose the only travel and MFA source.
+  a published sample that authentication events carry a **stable** device ID: a per-device
+  identifier, not a device type such as "Computer". If it is confirmed, keep Okta.
+- **Fallback if the gate fails: Microsoft Entra ID sign-in logs (Graph `signIn`) replace Okta.**
+  This is the recommendation. The other choice, keeping Okta under a documented exception
+  (accepting device-less events with the known `device_novelty` inflation), is rejected: it would
+  put a known scoring artefact into O2's numbers, which is the thing (b) exists to avoid.
+  Why Entra sign-ins (all fetched 2026-12-19 from https://learn.microsoft.com/en-us/graph/api/resources/signin?view=graph-rest-1.0
+  and linked pages):
+  - user: `userPrincipalName`, "always in lowercase" (verified);
+  - device: `deviceDetail.deviceId`, "Populated for devices registered in Microsoft Entra"
+    (verified, https://learn.microsoft.com/en-us/graph/api/resources/devicedetail?view=graph-rest-1.0).
+    The sample shows `""` for other devices, which (b) refuses per alert (inference from the sample);
+  - geo: `location.geoCoordinates` with latitude and longitude (verified,
+    https://learn.microsoft.com/en-us/graph/api/resources/signinlocation?view=graph-rest-1.0);
+  - outcome: `status.errorCode`. That `0` means success is **unverified**: the page describes only
+    failure codes. The build confirms it before mapping `auth_status`, or leaves `auth_status` unset
+    so the MFA signal skips;
+  - IP and time: `ipAddress`, `createdDateTime` (UTC); lists come in a `value` envelope with
+    `@odata.nextLink` (verified, https://learn.microsoft.com/en-us/graph/api/signin-list?view=graph-rest-1.0).
+  It keeps Phase 1's only travel source and likely its MFA source too. Cost: it is a second
+  Microsoft identity source beside Sentinel, so less breadth. But it arrives as raw Graph JSON,
+  not as a Sentinel incident, so it still exercises the envelope, 7-digit fraction and lowercase
+  paths. Reading it live needs `AuditLog.Read.All` and an Entra ID P1/P2 licence; Phase 1 only
+  maps pasted JSON, so it needs neither.
 - Take **(c)** in a later phase (Phase 3 below). It widens coverage to Suricata, Zeek and
   CloudTrail, and it is a separate, reviewable engine change.
 
@@ -138,6 +159,7 @@ changelog:
   as `scripts/parity_probe.py` does.
 - A test pins the matrix, so any scoring change that moves it fails CI.
 - The README gets one table: "measured on n synthetic labelled alerts" with the real n, never a bare percentage.
+- The README also gets this note, verbatim: "Phase 1 accepts alerts with a user and device ID; others return 422 until Phase 3."
 
 ---
 
@@ -201,10 +223,10 @@ layer with CrowdStrike, Elastic Security and Okta mappings under option (b) (use
 required per alert), and a measured triage-accuracy report over a labelled synthetic corpus.
 
 **done means:**
-1. Okta gate run first, with the result recorded in the PR.
+1. Okta gate run first, with the result recorded in the PR. If it fails, Entra ID sign-in logs replace Okta.
 2. Three mappings load and validate at startup; alerts from each triage through `/api/triage`.
 3. Golden raw-to-normalized fixtures pass for all 3 sources.
-4. Alerts missing a user or device ID get a 422 naming the field.
+4. Alerts missing a user or device ID get a 422 naming the field, and the README carries the Phase 1 scope note.
 5. Over-deep and over-wide bodies get a JSON 422.
 6. All 8 existing examples are byte-identical (`GOLDEN_SOLO` + `parity_probe.py`).
 7. `scripts/accuracy_report.py` prints the per-source matrix with n, pinned by a test.
