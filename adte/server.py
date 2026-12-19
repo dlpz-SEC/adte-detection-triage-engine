@@ -38,6 +38,7 @@ load_dotenv(
     Path(__file__).resolve().parent.parent / ".env", override=True
 )  # always finds repo-root .env; override=True forces .env to win over existing shell vars
 import os
+from collections.abc import Iterable
 from typing import Any
 
 from flask import Flask, Request, Response, jsonify, request, send_from_directory
@@ -526,6 +527,7 @@ def check_json_shape(
     stack: list[tuple[Any, int]] = [(value, 1)]
     while stack:
         node, depth = stack.pop()
+        children: Iterable[Any]
         if isinstance(node, dict):
             children = node.values()
         elif isinstance(node, list):
