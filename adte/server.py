@@ -40,7 +40,7 @@ load_dotenv(
 import os
 from typing import Any
 
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Request, Response, jsonify, request, send_from_directory
 from flask_cors import CORS
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -486,7 +486,97 @@ if _placeholder_key_count:
         _placeholder_key_count,
     )
 
+# --- JSON body shape limits ---
+# The 1 MB body cap bounds size, not shape.  A ~50 KB body of nested brackets
+# makes the stdlib parser raise RecursionError, which Werkzeug's
+# get_json(silent=True) does not catch (it catches only ValueError), so every
+# JSON route answered 500.  Bodies that parse but nest past any real alert, or
+# hold a giant list or object, are refused too: no route needs them, and the
+# code after parsing (pydantic, the batch unwrap) should never see them.
+# Real payloads stay far below both limits: the shipped examples and test
+# fixtures nest 3 to 8 levels with at most 12 entries in one container
+# (measured 2026-12-19), and a batch holds at most 25 alerts.
+JSON_MAX_DEPTH: int = 64
+JSON_MAX_CONTAINER_ITEMS: int = 10_000
+
+
+class JSONBodyShapeError(Exception):
+    """A JSON request body nests too deeply or holds too many items in one container."""
+
+
+def check_json_shape(
+    value: Any,
+    max_depth: int = JSON_MAX_DEPTH,
+    max_items: int = JSON_MAX_CONTAINER_ITEMS,
+) -> None:
+    """Refuse a parsed JSON value that is too deep or too wide.
+
+    Walks the value with an explicit stack, so the check itself never recurses.
+    The top-level object or array is depth 1; scalars add no depth.
+
+    Args:
+        value: The parsed JSON value.
+        max_depth: Deepest allowed nesting of objects and arrays.
+        max_items: Most entries allowed in any one object or array.
+
+    Raises:
+        JSONBodyShapeError: When either limit is exceeded.  The message names
+            the limit and never echoes the input.
+    """
+    stack: list[tuple[Any, int]] = [(value, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict):
+            children = node.values()
+        elif isinstance(node, list):
+            children = node
+        else:
+            continue
+        if depth > max_depth:
+            raise JSONBodyShapeError(f"Request body JSON nests deeper than {max_depth} levels")
+        if len(node) > max_items:
+            raise JSONBodyShapeError(
+                f"Request body JSON has an object or array with more than {max_items} items"
+            )
+        stack.extend((child, depth + 1) for child in children if isinstance(child, (dict, list)))
+
+
+class _ShapeCheckedRequest(Request):
+    """Flask request whose ``get_json`` refuses over-deep or over-wide bodies.
+
+    Every route reads its body through ``get_json``, so one override covers
+    them all, including routes added later.
+    """
+
+    def get_json(self, force: bool = False, silent: bool = False, cache: bool = True) -> Any | None:
+        """Parse the body as JSON, then enforce the shape limits.
+
+        Args:
+            force: Parse even when the mimetype is not JSON.
+            silent: Return ``None`` on a bad mimetype or unparseable body.
+            cache: Reuse the parsed value on later calls.
+
+        Returns:
+            The parsed value, or ``None`` as Werkzeug returns it.
+
+        Raises:
+            JSONBodyShapeError: On a body nested past the parser's own
+                recursion limit, or past either shape limit.  ``silent`` does
+                not suppress it: the app turns it into a JSON 422.
+        """
+        try:
+            rv = super().get_json(force=force, silent=silent, cache=cache)
+        except RecursionError:
+            raise JSONBodyShapeError(
+                f"Request body JSON nests deeper than {JSON_MAX_DEPTH} levels"
+            ) from None
+        if rv is not None:
+            check_json_shape(rv)
+        return rv
+
+
 app = Flask(__name__)
+app.request_class = _ShapeCheckedRequest
 
 # --- Trust the single TLS-terminating reverse proxy (Render / Railway) ---
 # These PaaS terminate HTTPS at their edge and forward plain HTTP to gunicorn,
@@ -704,6 +794,12 @@ _queue_cache_lock = threading.Lock()
 def _request_too_large(e: Any) -> Any:
     """Return a JSON 413 response when the request body exceeds MAX_CONTENT_LENGTH."""
     return jsonify({"error": "Request body too large — maximum 1 MB"}), 413
+
+
+@app.errorhandler(JSONBodyShapeError)
+def _json_body_shape(e: JSONBodyShapeError) -> Any:
+    """Return a JSON 422 when a request body is too deeply nested or too wide."""
+    return jsonify({"error": str(e)}), 422
 
 
 @app.errorhandler(429)
