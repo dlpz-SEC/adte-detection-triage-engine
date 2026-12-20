@@ -25,7 +25,7 @@
           "ADTE Lab - Azure management-plane write",
           "Medium",
           "2026-08-18T21:31:11.0057949Z",
-          "[{\"$id\":\"3\",\"Name\":\"dlpz\",\"UPNSuffix\":\"SecurityLabzz.onmicrosoft.com\",\"IsDomainJoined\":true,\"DisplayName\":\"dlpz@SecurityLabzz.onmicrosoft.com\",\"Type\":\"account\",\"UserPrincipalName\":\"dlpz@SecurityLabzz.onmicrosoft.com\",\"AccountName\":\"dlpz\"},{\"$id\":\"4\",\"Address\":\"203.0.113.96\",\"Type\":\"ip\"}]",
+          "[{\"$id\":\"3\",\"Name\":\"user\",\"UPNSuffix\":\"contoso.onmicrosoft.com\",\"IsDomainJoined\":true,\"DisplayName\":\"user@contoso.onmicrosoft.com\",\"Type\":\"account\",\"UserPrincipalName\":\"user@contoso.onmicrosoft.com\",\"AccountName\":\"user\"},{\"$id\":\"4\",\"Address\":\"203.0.113.96\",\"Type\":\"ip\"}]",
           "[\"T1578\"]",
           "DefenseEvasion",
           "Microsoft XDR"

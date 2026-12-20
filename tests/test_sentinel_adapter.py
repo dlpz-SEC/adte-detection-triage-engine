@@ -646,7 +646,7 @@ class TestLiveCaptureFixture:
         assert isinstance(incident, NormalizedIncident)
         assert incident.incident_id == "sentinel-1"
         assert incident.source == "azure_ad"
-        assert incident.user == "dlpz@SecurityLabzz.onmicrosoft.com"
+        assert incident.user == "user@contoso.onmicrosoft.com"
         assert len(incident.events) == 1
         event = incident.events[0]
         assert event.ip_address == "203.0.113.96"
