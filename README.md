@@ -215,7 +215,7 @@ October 2026 hosting-platform incident:
 
 ## Testing and change control
 
-- 1324 tests in 61 files under `tests/`: unit, integration, adversarial and golden-parity.
+- 1333 tests in 61 files under `tests/`: unit, integration, adversarial and golden-parity.
 - CI (`.github/workflows/ci.yml`) runs on every push: pre-commit, tests, a check that the README and
   Overview page test counts do not exceed what pytest collects (`tools/check_public_claims.py`), and the
   frontend build. `main` requires the two checks to pass, up to date with `main`, administrators included.

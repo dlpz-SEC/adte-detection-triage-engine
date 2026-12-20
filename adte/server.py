@@ -546,8 +546,13 @@ def check_json_shape(
 class _ShapeCheckedRequest(Request):
     """Flask request whose ``get_json`` refuses over-deep or over-wide bodies.
 
-    Every route reads its body through ``get_json``, so one override covers
-    them all, including routes added later.
+    The override covers every route that reads its body through ``get_json``
+    (or ``request.json``, which calls it), including routes added later.  A
+    route that parses the body another way, such as
+    ``json.loads(request.get_data())``, is not covered;
+    ``tests/test_json_body_limits.py`` sends a deep body to every POST, PUT
+    and PATCH rule in ``app.url_map`` and fails on any route that does not
+    answer it with the JSON 422.
     """
 
     def get_json(self, force: bool = False, silent: bool = False, cache: bool = True) -> Any | None:

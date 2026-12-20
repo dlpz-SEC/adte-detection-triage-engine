@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+import adte.server as _srv
 from adte.store.audit_log import init_db
 
 _KEY_ENVS = (
@@ -31,6 +32,50 @@ _KEY_ENVS = (
 )
 _ANALYST_KEY = "analyst-test-key"
 _ANALYST = {"X-ADTE-Key": _ANALYST_KEY}
+_ADMIN_KEY = "admin-test-key"
+_ADMIN = {"X-ADTE-Key": _ADMIN_KEY}
+
+# Body-taking methods whose routes must all refuse a bad shape.
+_BODY_METHODS = ("POST", "PUT", "PATCH")
+
+# Routes that accept a body-taking method but never read the body, so the
+# shape guard never runs for them.  Each needs a reason.
+_NO_BODY_ROUTES: dict[str, str] = {
+    "/api/auth/logout": "reads only the session cookie, never the body",
+}
+
+
+def _body_route_cases() -> list[tuple[str, str]]:
+    """Every (method, URL) pair in the app's url_map that takes a body.
+
+    URL variables are filled with ``"1"``, which the string, int, float and
+    path converters accept, so a new route with a path parameter is still
+    exercised.  A converter that rejects it (``uuid``) makes the route answer
+    404, so the test fails loudly instead of passing it by.
+    """
+    adapter = _srv.app.url_map.bind("localhost")
+    cases: list[tuple[str, str]] = []
+    for rule in _srv.app.url_map.iter_rules():
+        for method in sorted(set(_BODY_METHODS) & (rule.methods or set())):
+            url = adapter.build(rule.endpoint, dict.fromkeys(rule.arguments, "1"), method=method)
+            cases.append((method, url))
+    return cases
+
+
+_BODY_ROUTE_CASES = _body_route_cases()
+_BODY_ROUTE_PARAMS = [
+    pytest.param(
+        method,
+        url,
+        id=f"{method} {url}",
+        marks=(
+            [pytest.mark.skip(reason=f"{url} {_NO_BODY_ROUTES[url]}")]
+            if url in _NO_BODY_ROUTES
+            else []
+        ),
+    )
+    for method, url in _BODY_ROUTE_CASES
+]
 
 # Every route that reads a JSON body.  /api/auth/login needs no key.
 _JSON_ROUTES = (
@@ -57,7 +102,7 @@ def _nested(depth: int) -> Any:
 
 @pytest.fixture()
 def secured_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Flask client with RBAC enforced, one analyst key, isolated DB and registry."""
+    """Flask client with RBAC enforced, analyst and admin keys, isolated DB and registry."""
     import adte.server as srv
 
     db = tmp_path / "json_limits.db"
@@ -67,6 +112,7 @@ def secured_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for env in _KEY_ENVS:
         monkeypatch.delenv(env, raising=False)
     monkeypatch.setenv("ADTE_API_KEY_ANALYST", _ANALYST_KEY)
+    monkeypatch.setenv("ADTE_API_KEY_ADMIN", _ADMIN_KEY)
     monkeypatch.setitem(srv.app.config, "TESTING", False)
     with srv.app.test_client() as client:
         yield client
@@ -129,6 +175,38 @@ class TestRoutesRefuseBadShapes:
         resp = _post_raw(secured_client, "/api/triage", body)
         assert resp.status_code == 422
         assert marker not in resp.get_data(as_text=True)
+
+
+class TestEveryBodyRouteIsGuarded:
+    """Walk the live url_map, so a new body-taking route is tested without a list edit.
+
+    A route that parses its body some other way than ``get_json`` (for
+    example ``json.loads(request.get_data())``) skips the shape guard and
+    answers this deep body with a 500, so it fails here.
+    """
+
+    @pytest.mark.parametrize(("method", "url"), _BODY_ROUTE_PARAMS)
+    def test_deep_body_is_json_422(self, secured_client, method: str, url: str) -> None:
+        """Every POST, PUT and PATCH route answers a parser-breaking body with the JSON 422."""
+        body = "[" * _PARSER_BREAKING_DEPTH + "]" * _PARSER_BREAKING_DEPTH
+        resp = secured_client.open(
+            url, method=method, data=body, content_type="application/json", headers=_ADMIN
+        )
+        assert resp.status_code == 422, f"{method} {url} answered {resp.status_code}"
+        assert resp.is_json
+        assert resp.get_json()["error"] == (
+            f"Request body JSON nests deeper than {_srv.JSON_MAX_DEPTH} levels"
+        )
+
+    def test_walk_finds_the_known_json_routes(self) -> None:
+        """The url_map walk sees every hand-listed JSON route, so it is not silently empty."""
+        found = {url for _, url in _BODY_ROUTE_CASES}
+        assert set(_JSON_ROUTES) <= found
+
+    def test_no_body_skips_name_live_routes(self) -> None:
+        """Every skipped route still exists, so a stale skip cannot hide a new route."""
+        found = {url for _, url in _BODY_ROUTE_CASES}
+        assert set(_NO_BODY_ROUTES) <= found
 
 
 class TestLimitsLeaveRealBodiesAlone:
