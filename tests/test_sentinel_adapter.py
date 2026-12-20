@@ -375,7 +375,7 @@ class TestNormalizeIncident:
         assert isinstance(inc, NormalizedIncident)
         assert inc.incident_id == "sentinel-42"
         assert inc.source == "azure_ad"
-        assert inc.user == "testuser1@securitylabzz.onmicrosoft.com"
+        assert inc.user == "testuser1@contoso.onmicrosoft.com"
         assert len(inc.events) == 2
         # Events are sorted chronologically.
         assert inc.events[0].timestamp <= inc.events[1].timestamp
@@ -408,7 +408,7 @@ class TestNormalizeIncident:
         inc = SentinelAdapter.normalize_incident(rows)
         keys = [(e.entity_type, e.identifier) for e in inc.entities]
         assert keys == [
-            ("Account", "testuser1@securitylabzz.onmicrosoft.com"),
+            ("Account", "testuser1@contoso.onmicrosoft.com"),
             ("IP", "203.0.113.50"),
             ("Host", "CLOUD-SVC"),
         ]
