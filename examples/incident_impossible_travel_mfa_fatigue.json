@@ -1,6 +1,6 @@
 {
   "incident_id": "INC-2025-0042",
-  "title": "Impossible travel followed by MFA fatigue attack (after-hours persistence)",
+  "title": "Impossible travel followed by MFA fatigue attack",
   "source": "azure_ad",
   "status": "New",
   "created_time": "2025-01-15T15:02:00Z",
@@ -93,8 +93,8 @@
     },
     {
       "alert_id": "ALR-9902",
-      "rule_name": "MFA fatigue / push-spray detected (after-hours persistence)",
-      "description": "12 MFA push attempts across 8 minutes — 11 denials followed by approval. Resumed after business hours from unregistered device in Moscow.",
+      "rule_name": "MFA fatigue / push-spray detected",
+      "description": "12 MFA push attempts across 8 minutes — 11 denials followed by approval. Resumed about 4 hours later from unregistered device in Moscow.",
       "tactics": ["CredentialAccess", "Persistence"],
       "events": [
         {

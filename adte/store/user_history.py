@@ -113,12 +113,13 @@ _MOCK_PROFILES: dict[str, UserProfile] = {
 # ---------------------------------------------------------------------------
 # Incident Drill personas (adte/simulation)
 # ---------------------------------------------------------------------------
-# Baselines so benign drill noise has something to be normal against.  All
-# live in UTC+0/+1 cities so the 07:00-19:00 baseline matches their working
-# day (the engine compares an event's own wall clock to the baseline; the
-# timezone field is a label).  last_seen_at sits well before every drill date
-# (drills start 2026-03-02), so impossible travel never pairs a drill event
-# with a stale last-seen position at a fake speed.
+# Baselines so benign drill noise has something to be normal against.  The
+# 07:00-19:00 baseline is in UTC because the generator draws its times in UTC
+# (the engine converts events to the baseline's zone).  All live in cities
+# within two hours of UTC, so it still matches their working day.
+# last_seen_at sits well before every drill date (drills start 2026-03-02), so
+# impossible travel never pairs a drill event with a stale last-seen position
+# at a fake speed.
 
 
 def _drill_persona(

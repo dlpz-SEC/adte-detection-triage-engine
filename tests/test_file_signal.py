@@ -274,7 +274,7 @@ class TestConfirmedFloorBestEvidence:
         Two of the four pinned example incidents carry
         ``event_risk="confirmed"`` on AUTHENTICATION events.  Only the
         ``event.type == "file"`` conjunct keeps them out of this signal — drop
-        it and 99/99/5/43 all move.
+        it and the golden pins move.
         """
         confirmed_auth = SignInMetadata(
             user_principal_name="wazuh-host@test.local",

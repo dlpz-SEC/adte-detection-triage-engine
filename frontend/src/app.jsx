@@ -86,7 +86,7 @@ import OverviewPage from './overview.jsx';
     // All four bundled scenarios /api/examples serves, severity-ordered.
     const EXAMPLE_KEYS = ['critical', 'high_risk', 'medium_risk', 'low_risk'];
     // Tile badges show the verdict each scenario actually produces. The engine
-    // has three verdicts; the 'critical' scenario scores 99 and lands HIGH RISK,
+    // has three verdicts; the 'critical' scenario scores 100 and lands HIGH RISK,
     // so a "CRITICAL" badge here promised a verdict that never appears.
     const EXAMPLE_DISPLAY = { critical: 'HIGH RISK', high_risk: 'HIGH RISK', medium_risk: 'MEDIUM RISK', low_risk: 'LOW RISK' };
     const EXAMPLE_DESCRIPTIONS = {

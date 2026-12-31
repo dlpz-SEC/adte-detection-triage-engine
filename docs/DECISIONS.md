@@ -416,3 +416,62 @@ push confidence outside 0 to 1 still builds a live result with a negative count.
 hash-lookup client now turns a count the model rejects into an error result instead of
 letting the `ValueError` escape. Adding the bounds is a further `models.py` edit and needs
 its own decision.
+
+---
+
+## Waiver #4 (2026-12-31) — Login hours are compared in the user's own time zone
+
+A bug fix in `adte/engine.py`, made under David's explicit plan approval. The engine change is
+`_compute_login_hour_anomaly` and one new helper, `_baseline_zone`. `models.py`, `adapters/`,
+`decision_policy.py`, the signal weights and the verdict thresholds are untouched.
+
+**Rollback:** commit `2c930b4`, the parent of this change. The tag `pre-login-tz-fix` points at
+the same commit, but it is local only and was never pushed.
+
+### The defect
+
+The signal read an event's own clock time (UTC in every bundled example) and compared it with
+`baseline_login_hours`, which are local hours. The rationale still printed the baseline's zone, so
+it could state something false: sign-ins at 14:01 in New York were reported as outside
+08:00–18:00 America/New_York.
+
+### What changed
+
+- Each event is converted to `baseline.timezone` before the comparison. A naive timestamp is read
+  as UTC through the existing `_ensure_aware` helper. Daylight saving follows the zone's rules.
+- **A missing or invalid zone falls back to UTC and says so.** The rationale reads
+  `(08:00–18:00 UTC; unknown time zone 'Bad/Zone')`. The fallback is `datetime.timezone.utc`, not
+  `ZoneInfo("UTC")`, which also raises when no zone data is installed. Accepted limit: the hours
+  are then compared in a zone that may be wrong, so this signal can be off by up to its 10 points.
+  Skipping the signal was rejected: its weight would be redistributed, so a typo in a profile
+  would raise the other signals.
+- **A date too extreme to convert keeps its own clock time.** Converting year 1 or 9999 can raise
+  `OverflowError`, and the date is caller-supplied JSON.
+- `tzdata` is a declared dependency. Windows ships no zone files, and the Railway image should not
+  depend on what its base image happens to include.
+
+### Why the examples are not byte-identical this time
+
+Waivers #2 and #3 had to prove that the example output did not move. Here the old output **was**
+the defect, so three identity examples must change. Byte parity still applies to the other five,
+and `scripts/parity_probe.py` prints the same sha256 for each of them before and after.
+
+| Example | Score | Confidence | Verdict | Events outside hours |
+|---|---|---|---|---|
+| `incident_account_takeover_tor_exfil` | 99 → **100** | 83 → **84** | high_risk (same) | 13/14 → 14/14 |
+| `incident_impossible_travel_mfa_fatigue` | 99 → **90** | 85 → **90** | high_risk (same) | 12/14 → 0/14 |
+| `incident_benign_vpn_travel` | 5 → 5 | 55 → 55 | low_risk (same) | 2/4 → 2/4 |
+| `incident_needs_human_ambiguous` | 43 → **53** | 57 → **62** | medium_risk (same) | 0/5 → 5/5 |
+| `wazuh_malware_01`, `_03` | 73 → 73 | 53 → 53 | high_risk (same) | 0/1 → 0/1 |
+| `wazuh_malware_02`, `_04` | 73 → 73 | 55 → 55 | high_risk (same) | 0/1 → 0/1 |
+
+Earlier waivers quote the pins that were true when they were written. They are left as history.
+
+Two tests pinned the moved values and were re-pinned on purpose: three rows of `GOLDEN_SOLO`, and
+the live-key test for the same impossible-travel example in `tests/test_ti_reserved_ranges.py`.
+
+### Checked and left alone
+
+The drill personas keep a UTC baseline because `simulation/generator.py` draws its times in UTC.
+Across 120 high-noise runs (1,593 alerts) no drill output changed. Stored audit rows and cases keep
+the scores they were given; nothing is rescored.

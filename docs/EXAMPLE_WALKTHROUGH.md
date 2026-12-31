@@ -2,7 +2,7 @@
 
 Three of the four bundled examples walked end-to-end (the fourth — the CRITICAL
 account-takeover/Tor-exfiltration scenario — follows the same path and is
-golden-pinned at 99). Each scenario uses `--source mock` (no live SIEM
+golden-pinned at 100). Each scenario uses `--source mock` (no live SIEM
 connection required).
 
 > **Schema note (OCSF-inspired):** incidents use a source-agnostic schema — events live under
@@ -16,7 +16,8 @@ connection required).
 > In the **web UI**, however, the CRITICAL and MEDIUM (ambiguous) Quick Load examples share
 > the user `eve@contoso.com` — running those demo tiles within 60 minutes of each other
 > correlates them into a case, and the *second* alert gains additive cluster-context points
-> (up to +15) on top of its documented solo score. To reproduce the solo numbers, clear
+> (up to +15, total capped at 100) on top of its documented solo score. The CRITICAL example is
+> already at 100, so only the MEDIUM one can show the boost. To reproduce the solo numbers, clear
 > cases between tiles (`DELETE /api/cases`, admin role) — or run them back-to-back
 > deliberately to demo the boost.
 
@@ -28,7 +29,7 @@ connection required).
 followed 30 minutes later by a login from Moscow — physically impossible. The
 account also received 11 MFA push denials (12 of 14 total) before one was
 approved, a classic T1621 fatigue-spray pattern. The Moscow login also comes
-from an unrecognised device, outside Alice's baseline hours.
+from an unrecognised device.
 
 **Command:**
 
@@ -50,8 +51,8 @@ python -m adte triage \
   Incident:    INC-2025-0042
   User:        alice@contoso.com
   Severity:    Critical
-  Risk Score:  99/100
-  Confidence:  85%
+  Risk Score:  90/100
+  Confidence:  90%
   Action:      Immediately disable account, revoke sessions, escalate to Tier-2
 
   Recommended actions:
@@ -67,14 +68,14 @@ python -m adte triage \
   mfa_fatigue                25.0     25  100%  11 MFA denials in 10-min window (12/14 total denied) — followed by ...
   ip_reputation              20.0     20   95%  1 malicious IP(s): 198.51.100.23 [tags: c2, cobalt-strike]
   device_novelty             15.0     15   65%  1 unknown device(s): DESKTOP-UNKNOWN (dev-MOSCOW-UNKNOWN)
-  login_hour_anomaly          8.6     10   66%  12/14 events outside baseline hours (08:00–18:00 America/New_York)
+  login_hour_anomaly          0.0     10   80%  All 14 events within baseline hours (08:00–18:00 America/New_York)
 
   ** Human review required **
 ```
 
 **Why the engine scored it this way:**
 
-All five signals fired. `impossible_travel` (30/30) triggered because
+Four of the five signals fired. `impossible_travel` (30/30) triggered because
 7 510 km in 30 minutes exceeds any plausible travel speed. `mfa_fatigue` (25/25)
 triggered because 11 pushes were denied before one was approved — the approval is
 what the engine treats as the capitulation event. `ip_reputation` (20/20) fired
@@ -83,8 +84,9 @@ infrastructure. That address is an RFC 5737 documentation address, so it answers
 from the synthetic feed even with live threat-intel keys (see "Documentation IPs"
 in [THREAT_INTEL.md](THREAT_INTEL.md)).
 `device_novelty` (15/15) fired on the unrecognised `DESKTOP-UNKNOWN` device from
-Moscow, and `login_hour_anomaly` (8.6/10) fired because 12 of 14 events fell
-outside Alice's baseline hours. Combined score 99/100 with 85% confidence →
+Moscow. `login_hour_anomaly` (0/10) did not fire: event times are converted to
+Alice's time zone first, and the push campaign at 19:01–19:09 UTC is 14:01–14:09
+in New York, inside her baseline hours. Combined score 90/100 with 90% confidence →
 `HIGH_RISK`, severity Critical. These values are golden-pinned in
 `tests/test_cluster_integration.py`.
 
@@ -174,8 +176,8 @@ python -m adte triage \
   Incident:    INC-2025-0044
   User:        eve@contoso.com
   Severity:    Medium
-  Risk Score:  43/100
-  Confidence:  57%
+  Risk Score:  53/100
+  Confidence:  62%
   Action:      Escalate to analyst for manual review within SLA
 
   Recommended actions:
@@ -190,19 +192,21 @@ python -m adte triage \
   mfa_fatigue                 0.0     25   70%  MFA denial rate 0% (0/4) below fatigue threshold
   ip_reputation               0.0     20   80%  No malicious IPs detected
   device_novelty             15.0     15   65%  1 unknown device(s): Eve-iPad-New (dev-new-ipad-991)
-  login_hour_anomaly          0.0     10   80%  All 5 events within baseline hours (10:00–22:00 Asia/Tokyo)
+  login_hour_anomaly         10.0     10   70%  5/5 events outside baseline hours (10:00–22:00 Asia/Tokyo)
 
   ** Human review required **
 ```
 
 **Why the engine scored it this way:**
 
-Two signals fire, but neither is conclusive. `impossible_travel` contributes
+Three signals fire, but none is conclusive. `impossible_travel` contributes
 28.5/30 at only 50% confidence — the speed (785 km/h) is suspicious but not
 definitively impossible (high-speed rail tops out ~350 km/h; this is well above
 that, but the engine applies a partial score for the borderline band rather than
 full weight). `device_novelty` fires at 15/15 because the iPad has never
-appeared before in Eve's history. The combination gives 43/100 with 57%
+appeared before in Eve's history. `login_hour_anomaly` fires at 10/10 because the
+sign-ins at 15:50–16:40 UTC are 00:50–01:40 in Tokyo, outside Eve's 10:00–22:00
+baseline. The combination gives 53/100 with 62%
 confidence — enough to escalate but not enough for automated action. An analyst
 should check whether Eve recently bought a new device and whether 785 km/h is
 explained by a connecting flight.
