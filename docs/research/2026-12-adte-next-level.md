@@ -1,4 +1,4 @@
-# ADTE next level: source-agnostic ingest and portfolio options
+# ADTE next level: source-agnostic ingest and design options
 
 **Status: planned, not built yet.** The options here are proposals. Only control C-1 has shipped (PR 35).
 
@@ -30,7 +30,7 @@ Gap list (10 lines):
 7. Field extraction is per-source Python: Wazuh event type comes from keyword hint lists; `from_sentinel` reads fixed keys and parses only ISO timestamps. (R/adte/adapters/wazuh.py#L163-L244, R/adte/models.py#L445)
 8. Source fields ADTE does not map are dropped (`extra="ignore"`); only the Sentinel raw path keeps a `raw_payload`. (R/adte/models.py#L320)
 9. Edge limits: a 1 MB body cap and a 4-level wrapper bound exist; nesting-depth and container-size limits, checked after parsing, were added later in [PR 35](https://github.com/dlpz-SEC/adte-detection-triage-engine/pull/35) (section 5). (R/adte/server.py#L508, #L909)
-10. Change control: `models.py`, `engine.py` and `adapters/` need a recorded waiver; a new module and `server.py` do not. (R/CLAUDE.md, "Hard Rules")
+10. Change control: `models.py`, `engine.py` and `adapters/` need a recorded waiver; a new module and `server.py` do not. (R/CONTRIBUTING.md, "Change-controlled code")
 
 ---
 
@@ -240,62 +240,31 @@ Hardening controls (inference, smallest first; C-1 is done, the rest are planned
 
 ---
 
-## 6. Area E: portfolio signal
+## 6. Options report
 
-Evidence is thin and skews senior: 2 postings were fetched; about 10 more are snippets.
-Forum opinion could not be fetched.
-
-| Claim | Source | Status |
-|---|---|---|
-| A senior detection engineer posting asks for Sigma rules, normalized fields (ECS or similar), CI with automated rule testing, and FP analysis. | https://remotejobs.org/remote-jobs/senior-detection-engineer-graylog | verified |
-| Another asks for version control, testing and automated deployment of detections, plus SPL/KQL, ATT&CK and Python. | https://jobs.accel.com/companies/docusign/jobs/64629767-detection-engineer | verified (closed) |
-| A managed-SIEM role asks for custom parsers for non-standard log sources. | https://www.indexventures.com/startup-jobs/expel/managed-siem-detection-engineer/ | unverified |
-| OCSF appears only as a bonus in one posting. | https://jobs.disabilitytalent.org/jobs/482387148-sr-security-engineer | unverified |
-| SOC Tier 1 postings ask for basic KQL/SPL, ATT&CK and basic scripting. | https://bulldogjob.pl/companies/jobs/221563-soc-analyst-level-1-hitachi-next | unverified |
-| Zack Allen: detection engineers should write unit, integration and regression tests and know precision and recall. | https://dev.to/teachmetechy/table-stakes-for-detection-engineering-2ekh | verified |
-| SANS 2025: 73% name false positives as their top detection challenge. | https://www.sans.org/research/detection-response-report | verified |
-| SANS/Anvilogic 2026: 59% track FP rates; 14% focus on reducing them. | https://www.anvilogic.com/sans | verified (vendor co-sponsored) |
-| Elastic detection-rules shows rule unit tests, schema validation and an ATT&CK coverage badge. | https://github.com/elastic/detection-rules | verified |
-| Panther analysis puts tests with expected results in every rule and uses normalized fields. | https://github.com/panther-labs/panther-analysis | verified |
-| SigmaHQ shows an ATT&CK coverage image and regression data. | https://github.com/SigmaHQ/sigma | verified |
-| Recruiters skim resumes for about 7.4 seconds (2018 vendor study); no rigorous measure of GitHub review time was found. | https://www.hrdive.com/news/eye-tracking-study-shows-recruiters-look-at-resumes-for-7-seconds/541582/ | verified (old) |
-
-Inference: the recurring pattern in postings and in public detection projects is tested detection
-logic, measured false positives, CI, and a visible ATT&CK coverage artefact. Parsing and
-normalization appear less often but do appear (custom parsers, normalized fields). A reviewer can
-check in under 5 minutes: a CI-generated numbers table at the top of the README with each number
-linked to its run, a coverage image, a one-command reproduction, and a live demo tile for a new source.
-
----
-
-## 7. Options report
-
-Every cell in this table is inference that combines the cited findings in sections 2 to 6; it adds no new facts.
+Every cell in this table is inference that combines the cited findings in sections 2 to 5; it adds no new facts.
 Effort: S = under a day, M = 2-4 days, L = a week or more (inference).
 
-| # | Option | Effort | What it changes in ADTE | Risks | How to test | Hiring signal | Waiver? |
-|---|---|---|---|---|---|---|---|
-| O1 | Declarative YAML mapping layer + 3 new sources + golden fixtures | M | new mappings module and folder; one hook in `_coerce_to_incident` after the existing branches | missing-field over-scoring (gap 5) or user-less rejection (gap 3); mapping drift | golden raw-in / normalized-out pairs, run-twice hash, 4 golden pins unchanged, Hypothesis on the unwrapper | software + security engineering; matches "custom parsers" and "normalized fields" | depends on the gap-5 decision (plan step) |
-| O2 | Measured triage accuracy per source: labelled corpus + confusion matrix pinned in CI | S-M | tests and a script only | small synthetic corpus overstates accuracy; must show n | pinned matrix test fails when scoring moves it | high: FP measurement is the top recurring theme | no |
-| O3 | Generated ATT&CK Navigator layer (format 4.5, ATT&CK v20) from the technique map + corpus | S | a script and a docs artefact | must say "techniques triaged", never "detection coverage" | schema check of the layer JSON in a test | high per hour; 5-minute verifiable | no |
-| O4 | Hardened ingest edge (controls C-1 to C-4; C-1 done in PR 35) + property tests | S | the mapping loader and `unmapped` handling; tests | none significant | regression + Hypothesis properties | security engineering | no |
-| O5 | Sigma as an advisory lens (`sigma match` over normalized events) | M | new LGPL dependency; extra evidence on the verdict | overlaps the detection-as-code repo; OCSF pipeline is pre-release with no auth categories | per-rule positive/negative fixtures | high for DE roles, but better shown in the DaC repo | no, if kept out of `engine.py` |
-| O6 | Webhook push ingest with per-source auth (C-5) | M | new route, secrets, replay cache | new attack surface on a public demo | HMAC, replay and rotation tests | security engineering | no |
-| O7 | Offline LLM-suggested mapping, human-approved, saved as YAML | M-L | a CLI tool; output is a draft YAML | 0.59-0.98 accuracy means review cost; extra explaining | strict schema, injection strings in samples | low for entry roles (no posting asks) | no |
-| O8 | LLM in the live mapping path | M | the scoring path | breaks determinism and golden pins | cannot be byte-pinned | negative | n/a, **rejected** |
-| O9 | Adopt full OCSF as the engine input | L | `models.py`, every adapter, the engine | release churn on change-controlled files; many required fields | parity on 8 examples | OCSF is only a "bonus" in postings | yes, **rejected** |
-| O10 | Live replay harness (Atomic Red Team on the lab VM, Wazuh, ADTE) | L | lab-side scripts, a report | depends on the VM; not CI-able | scored report per run | strongest, but not now | no |
+| # | Option | Effort | What it changes in ADTE | Risks | How to test | Waiver? |
+|---|---|---|---|---|---|---|
+| O1 | Declarative YAML mapping layer + 3 new sources + golden fixtures | M | new mappings module and folder; a hook in `_coerce_to_incident`, before the Wazuh `rule` branch and inside the `_source` branch | missing-field over-scoring (gap 5) or user-less rejection (gap 3); mapping drift | golden raw-in / normalized-out pairs, run-twice hash, 4 golden pins unchanged, Hypothesis on the unwrapper | depends on the gap-5 decision (plan step) |
+| O2 | Measured triage accuracy per source: labelled corpus + confusion matrix pinned in CI | S-M | tests and a script only | small synthetic corpus overstates accuracy; must show n | pinned matrix test fails when scoring moves it | no |
+| O3 | Generated ATT&CK Navigator layer (format 4.5, ATT&CK v20) from the technique map + corpus | S | a script and a docs artefact | must say "techniques triaged", never "detection coverage" | schema check of the layer JSON in a test | no |
+| O4 | Hardened ingest edge (controls C-1 to C-4; C-1 done in PR 35) + property tests | S | the mapping loader and `unmapped` handling; tests | none significant | regression + Hypothesis properties | no |
+| O5 | Sigma as an advisory lens (`sigma match` over normalized events) | M | new LGPL dependency; extra evidence on the verdict | overlaps the detection-as-code repo; OCSF pipeline is pre-release with no auth categories | per-rule positive/negative fixtures | no, if kept out of `engine.py` |
+| O6 | Webhook push ingest with per-source auth (C-5) | M | new route, secrets, replay cache | new attack surface on a public demo | HMAC, replay and rotation tests | no |
+| O7 | Offline LLM-suggested mapping, human-approved, saved as YAML | M-L | a CLI tool; output is a draft YAML | 0.59-0.98 accuracy means review cost; extra explaining | strict schema, injection strings in samples | no |
+| O8 | LLM in the live mapping path | M | the scoring path | breaks determinism and golden pins | cannot be byte-pinned | n/a, **rejected** |
+| O9 | Adopt full OCSF as the engine input | L | `models.py`, every adapter, the engine | release churn on change-controlled files; many required fields | parity on 8 examples | yes, **rejected** |
+| O10 | Live replay harness (Atomic Red Team on the lab VM, Wazuh, ADTE) | L | lab-side scripts, a report | depends on the VM; not CI-able | scored report per run | no |
 
 ### Ranking
 
 1. **O1 (with the rest of O4, C-2 to C-4, folded in; C-1 is done).** It is the stated goal, it is cheap to bound
-   safely, and its golden fixtures become the corpus that O2 and O3 need. Area E ranks
-   Sigma-on-normalized-events first for hiring, but ADTE triages rather than detects, so the
-   measured-accuracy half of that idea moves to O2 and the Sigma half stays in the
-   detection-as-code repo.
-2. **O2.** The strongest hiring evidence (false-positive measurement, precision and recall) at the
-   lowest cost once O1's fixtures exist, with no waiver.
-3. **O3.** Small, visible in seconds, and honest if labelled "techniques triaged".
+   safely, and its golden fixtures become the corpus that O2 and O3 need. ADTE triages
+   rather than detects, so Sigma rules over normalized events stay in the detection-as-code repo.
+2. **O2.** Low cost once O1's fixtures exist, with no waiver.
+3. **O3.** Small, and honest if labelled "techniques triaged".
 
 Then O5 (in the detection-as-code repo), O6, O7. O8 and O9 are rejected. O10 waits for the lab
 schedule.

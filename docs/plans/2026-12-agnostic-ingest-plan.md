@@ -28,11 +28,11 @@ in Phase 1. Everything else is an optional later phase.
 scores half weight as "unmanaged device" (`adte/engine.py:648-654`). With travel and MFA skipped,
 that is about +17 risk for a missing field (research §1, gap 5).
 
-| Option | What it means | Effect on scores | Parity risk | Effort | Hiring signal |
-|---|---|---|---|---|---|
-| (a) Accept it | Map sources without device IDs anyway; document the inflation | about +17 risk on every device-less alert; false escalations become a known, measured bias | none | lowest | weak: O2's accuracy numbers would carry a known scoring artefact |
-| (b) Require user + device | Each mapping declares `require: [user, device_id]`; an alert missing either gets a 422 naming the field | none: only alerts the engine already scores correctly are accepted | none: no change-controlled file | low | good: honest scope, clean numbers |
-| (c) `engine.py` waiver | `device_novelty` (and maybe `login_hour_anomaly`) skips and redistributes when the field is absent | correct for every source; widens what Phase 1 can accept | real: needs golden parity on all 8 examples, a rollback tag, a recorded waiver | medium | good, and shows change-control discipline |
+| Option | What it means | Effect on scores | Parity risk | Effort |
+|---|---|---|---|---|
+| (a) Accept it | Map sources without device IDs anyway; document the inflation | about +17 risk on every device-less alert; false escalations become a known, measured bias | none | lowest |
+| (b) Require user + device | Each mapping declares `require: [user, device_id]`; an alert missing either gets a 422 naming the field | none: only alerts the engine already scores correctly are accepted | none: no change-controlled file | low |
+| (c) `engine.py` waiver | `device_novelty` (and maybe `login_hour_anomaly`) skips and redistributes when the field is absent | correct for every source; widens what Phase 1 can accept | real: needs golden parity on all 8 examples, a rollback tag, a recorded waiver | medium |
 
 ### Option (b) tested against CrowdStrike, Elastic and Okta
 
@@ -203,7 +203,7 @@ No waiver is needed for Phase 1.
 - **Golden:** for each source case, raw in gives byte-identical normalized out (sorted-key sha256).
 - **Option (b):** an alert missing a user or device ID gets a 422 naming the field and the mapping.
 - **Routing:** no mapping matches any existing example or seed; a tie between two mappings gets a 422.
-- **Parity:** `GOLDEN_SOLO` pins (99/83, 99/85, 5/55, 43/57) and `scripts/parity_probe.py` on all 8 examples are unchanged.
+- **Parity:** `GOLDEN_SOLO` pins (99/83, 99/85, 5/55, 43/57) and `scripts/parity_probe.py` on all 8 examples are unchanged. These four pins are from before the login-hour time zone fix, which may change them. Phase 1 uses whatever is pinned on `main` when it starts.
 - **Edge:** over-deep and over-wide bodies still get a JSON 422 (`tests/test_json_body_limits.py`, PR 35), and so does an over-deep or over-wide NDJSON line; `unmapped_paths` stays under its cap for a body built to inflate it; NDJSON over the line cap is refused; naive timestamps are refused; ms and s epochs parse the same instant.
 - **Properties (Hypothesis, CI profile, `max_examples=50`):** the unwrapper and applier return a model or raise one typed error; unwrapping is idempotent; consumed paths + unmapped paths = all input leaf paths; the same input gives the same output twice; a signal outside a mapping's `require` and declared fields never fires.
 - **Accuracy:** the pinned confusion matrix.
@@ -224,7 +224,7 @@ No waiver is needed for Phase 1.
 ## 6. Left out, and why
 
 - **LLM in the live path (O8):** it breaks determinism and the golden pins (research §2.4).
-- **Full OCSF as engine input (O9):** release churn on change-controlled files; OCSF is only a bonus in postings (research §2.2, §6).
+- **Full OCSF as engine input (O9):** release churn on change-controlled files (research §2.2).
 - **A JSONPath or JMESPath library:** dotted paths are enough, and jsonpath-ng's extension parser compiles regex from path text (research §5).
 - **syrupy snapshots:** they would force pytest 8 for little gain over plain JSON pairs (research §4).
 - **Mapping upload through the API:** PR review is the change control (control C-2).
@@ -244,7 +244,7 @@ required per alert), and a measured triage-accuracy report over a labelled synth
 3. Golden raw-to-normalized fixtures pass for all 3 sources.
 4. Alerts missing a user or device ID get a 422 naming the field, and the README carries the Phase 1 scope note.
 5. Over-deep and over-wide bodies get a JSON 422 (done in PR 35), NDJSON lines included.
-6. All 8 existing examples are byte-identical (`GOLDEN_SOLO` + `parity_probe.py`).
+6. All 8 existing examples are byte-identical to `main` at the start of Phase 1 (`GOLDEN_SOLO` + `parity_probe.py`).
 7. `scripts/accuracy_report.py` prints the per-source matrix with n, pinned by a test.
 8. Every new test fails on the parent commit.
 9. The full suite passes, and README, `overview.jsx` and CLAUDE.md carry the new count.
