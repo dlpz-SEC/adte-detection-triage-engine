@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from anthropic.types import TextBlock
 
 import adte.llm.assist as assist
 
@@ -37,7 +38,8 @@ def _mock_client() -> MagicMock:
     """Mock anthropic.Anthropic whose messages.create returns valid JSON."""
     client = MagicMock()
     message = MagicMock()
-    message.content = [MagicMock(text=_LLM_JSON)]
+    message.content = [TextBlock(type="text", text=_LLM_JSON)]
+    message.stop_reason = "end_turn"
     client.messages.create.return_value = message
     return client
 

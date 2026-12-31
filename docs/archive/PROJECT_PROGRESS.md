@@ -155,7 +155,7 @@ The system prompt explicitly instructs the model not to contradict the verdict: 
 
 ### Implementation
 
-The Anthropic SDK (`anthropic` Python package) is used with `claude-opus-4-5`. The system prompt is cached with `cache_control: {"type": "ephemeral"}` to reduce latency and cost on repeated calls within the same session.
+The Anthropic SDK (`anthropic` Python package) is used with Claude Opus 4.5 (at the time of writing; `claude-opus-5-6` since December 2026). The system prompt is cached with `cache_control: {"type": "ephemeral"}` to reduce latency and cost on repeated calls within the same session.
 
 The `_call_claude()` function returns `None` on any failure. `generate_summary()` transparently falls back to `_build_deterministic_summary()` when no API key is configured or when the API call fails. Callers cannot distinguish which path ran — they receive the same dict shape either way.
 

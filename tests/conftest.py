@@ -26,6 +26,8 @@ _SAFETY_ENV_VARS = [
     "ADTE_ABUSEIPDB_KEY",
     "ADTE_VT_API_KEY",
     "ADTE_OTX_KEY",
+    # Claude API key, cleared so no test can make a real, paid call.
+    "ANTHROPIC_API_KEY",
 ]
 
 

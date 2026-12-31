@@ -5,6 +5,19 @@ Reconstructed from git history and cross-checked against `Handoff.md`.
 
 ---
 
+## 2026-12-30 — Claude narrative moved to `claude-opus-5-6`
+
+The optional `use_llm` narrative called Claude Opus 4.5, which Anthropic retires on
+2027-01-22. Verdicts and scores are unaffected: they are computed before this call.
+
+- **Model and request:** `claude-opus-5-6`, effort `low`, `max_tokens` 4096 (it now covers
+  thinking too), `anthropic>=0.97,<1.0`.
+- **Reply handling:** text is picked by block type, because a thinking block can come first.
+  A refused or cut-off reply uses the template. An unusable reply logs the reason, not its text.
+- **Bounded wait:** 12 s per attempt, one retry, 25 s in total, then the template.
+- **Tests:** the suite clears `ANTHROPIC_API_KEY` before each test. Two tests would make real Claude
+  calls whenever `.env` holds a real key.
+
 ## 2026-08-19 → 08-20 — Recruiter-facing UI polish (phases 1–5)
 
 Deliberate design pass over the live demo so it reads as engineered, not scaffolded.

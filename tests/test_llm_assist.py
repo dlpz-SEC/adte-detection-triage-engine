@@ -8,7 +8,11 @@ must never override the deterministic scoring verdict.
 from __future__ import annotations
 
 import json
+import threading
 from unittest.mock import MagicMock
+
+import pytest
+from anthropic.types import TextBlock, ThinkingBlock
 
 from adte.llm.assist import (
     _build_deterministic_summary,
@@ -174,10 +178,9 @@ class TestClaudeAPIPath:
 
     def _mock_anthropic_client(self, response_dict: dict) -> MagicMock:
         """Build a mock that looks like anthropic.Anthropic()."""
-        mock_block = MagicMock()
-        mock_block.text = json.dumps(response_dict)
         mock_message = MagicMock()
-        mock_message.content = [mock_block]
+        mock_message.content = [TextBlock(type="text", text=json.dumps(response_dict))]
+        mock_message.stop_reason = "end_turn"
         mock_client = MagicMock()
         mock_client.messages.create.return_value = mock_message
         return mock_client
@@ -192,7 +195,7 @@ class TestClaudeAPIPath:
         valid_response = self._make_valid_llm_response()
         mock_client = self._mock_anthropic_client(valid_response)
 
-        monkeypatch.setattr(mod.anthropic, "Anthropic", lambda: mock_client)  # type: ignore[attr-defined]
+        monkeypatch.setattr(mod.anthropic, "Anthropic", lambda **_: mock_client)  # type: ignore[attr-defined]
 
         result = mod._call_claude("test prompt")
         assert result is not None
@@ -223,7 +226,7 @@ class TestClaudeAPIPath:
         mock_client = self._mock_anthropic_client(valid_response)
 
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-abc")  # type: ignore[attr-defined]
-        monkeypatch.setattr(mod.anthropic, "Anthropic", lambda: mock_client)  # type: ignore[attr-defined]
+        monkeypatch.setattr(mod.anthropic, "Anthropic", lambda **_: mock_client)  # type: ignore[attr-defined]
 
         output = _make_decision_output()
         result = generate_summary(output)
@@ -250,6 +253,102 @@ class TestClaudeAPIPath:
         # Must fall back to the template-based path
         assert "template-based" in result["confidence_note"]
         assert isinstance(result["narrative"], str)
+
+    def test_request_shape(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The request names a current model, explicit effort and bounded waits."""
+        import adte.llm.assist as mod
+
+        mock_client = self._mock_anthropic_client(self._make_valid_llm_response())
+        client_class = MagicMock(return_value=mock_client)
+        monkeypatch.setattr(mod.anthropic, "Anthropic", client_class)
+
+        assert mod._call_claude("test prompt") is not None
+
+        assert client_class.call_args.kwargs == {"max_retries": 1}
+        sent = mock_client.messages.create.call_args.kwargs
+        assert sent["model"] == "claude-opus-5-6"
+        assert sent["output_config"] == {"effort": "low"}
+        assert sent["timeout"] == 12.0
+        # max_tokens covers thinking as well as the reply on this model.
+        assert sent["max_tokens"] == 4096
+        # Each of these is, or can be, a 400 on this model.
+        assert not {"thinking", "temperature", "top_p", "top_k", "tool_choice"} & sent.keys()
+
+    def test_thinking_block_before_text_is_skipped(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A thinking block ahead of the text must not force the template."""
+        import adte.llm.assist as mod
+
+        valid_response = self._make_valid_llm_response()
+        mock_client = self._mock_anthropic_client(valid_response)
+        message = mock_client.messages.create.return_value
+        message.content.insert(0, ThinkingBlock(type="thinking", thinking="", signature="sig"))
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-abc")
+        monkeypatch.setattr(mod.anthropic, "Anthropic", lambda **_: mock_client)
+
+        result = generate_summary(_make_decision_output())
+
+        assert result["narrative"] == valid_response["narrative"]
+
+    @pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
+    def test_unfinished_reply_falls_back(
+        self, monkeypatch: pytest.MonkeyPatch, stop_reason: str
+    ) -> None:
+        """A refused or cut-off reply gives the template and is never cached."""
+        import adte.llm.assist as mod
+
+        # The text is valid on purpose: only stop_reason can reject it.
+        mock_client = self._mock_anthropic_client(self._make_valid_llm_response())
+        mock_client.messages.create.return_value.stop_reason = stop_reason
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-abc")
+        monkeypatch.setattr(mod.anthropic, "Anthropic", lambda **_: mock_client)
+
+        result = generate_summary(_make_decision_output())
+
+        assert "template-based" in result["confidence_note"]
+        assert len(mod._llm_cache) == 0
+
+    def test_stalled_call_falls_back_at_the_deadline(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A call that outlives the total deadline gives the template."""
+        import adte.llm.assist as mod
+
+        mock_client = self._mock_anthropic_client(self._make_valid_llm_response())
+        reply = mock_client.messages.create.return_value
+        release = threading.Event()
+
+        def stalled(**_: object) -> MagicMock:
+            release.wait(timeout=2.0)
+            return reply
+
+        mock_client.messages.create.side_effect = stalled
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-abc")
+        monkeypatch.setattr(mod, "_LLM_DEADLINE_SECS", 0.05, raising=False)
+        monkeypatch.setattr(mod.anthropic, "Anthropic", lambda **_: mock_client)
+
+        try:
+            result = generate_summary(_make_decision_output())
+        finally:
+            release.set()
+
+        assert "template-based" in result["confidence_note"]
+
+    @pytest.mark.parametrize(
+        ("reply", "reason"),
+        [
+            ("REPLY-MARKER is not json {", "not a JSON object"),
+            ('{"narrative": "REPLY-MARKER"}', "missing keys: confidence_note"),
+        ],
+        ids=["unparseable", "missing-keys"],
+    )
+    def test_unusable_reply_is_logged_without_its_text(
+        self, caplog: pytest.LogCaptureFixture, reply: str, reason: str
+    ) -> None:
+        """An unusable reply logs why, and never logs the reply itself."""
+        with caplog.at_level("WARNING", logger="adte.llm.assist"):
+            assert _parse_llm_response(reply) is None
+
+        assert [r.levelname for r in caplog.records] == ["WARNING"]
+        assert reason in caplog.text
+        assert "REPLY-MARKER" not in caplog.text
 
     def test_parse_llm_response_strips_markdown_fences(self) -> None:
         """_parse_llm_response handles JSON wrapped in markdown code fences."""
