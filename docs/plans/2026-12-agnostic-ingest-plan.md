@@ -1,6 +1,9 @@
 # Plan: source-agnostic ingest for ADTE
 
-Written 2026-12-19. Not started. The build begins after the Jan 11 review, and only after a fresh
+**Status: planned, not built yet.** ADTE does not have the ingest described here. Only control C-1 has
+shipped (PR 35).
+
+Written 2026-12-19. The build begins after the Jan 11 review, and only after a fresh
 reviewer has checked this plan. Research and sources:
 [docs/research/2026-12-adte-next-level.md](../research/2026-12-adte-next-level.md) (cited below as
 "research §N"). Repo facts cite `main` at `510f898`.

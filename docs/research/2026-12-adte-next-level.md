@@ -1,5 +1,7 @@
 # ADTE next level: source-agnostic ingest and portfolio options
 
+**Status: planned, not built yet.** The options here are proposals. Only control C-1 has shipped (PR 35).
+
 Research only, written 2026-12-19. No code changed. Repo facts cite `main` at `510f898`.
 Web facts were checked on 2026-12-19.
 
