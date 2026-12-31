@@ -135,9 +135,9 @@ The four bundled examples, run with no API keys (golden-pinned in
 
 | Example | Verdict | Score | Confidence |
 |---------|---------|-------|-----------|
-| `examples/incident_account_takeover_tor_exfil.json` | HIGH RISK | 99 | 83 |
-| `examples/incident_impossible_travel_mfa_fatigue.json` | HIGH RISK | 99 | 85 |
-| `examples/incident_needs_human_ambiguous.json` | MEDIUM RISK | 43 | 57 |
+| `examples/incident_account_takeover_tor_exfil.json` | HIGH RISK | 100 | 84 |
+| `examples/incident_impossible_travel_mfa_fatigue.json` | HIGH RISK | 90 | 90 |
+| `examples/incident_needs_human_ambiguous.json` | MEDIUM RISK | 53 | 62 |
 | `examples/incident_benign_vpn_travel.json` | LOW RISK | 5 | 55 |
 
 With live threat-intel keys, examples that carry public IPs can score differently. A signal-by-signal
@@ -215,7 +215,7 @@ October 2026 hosting-platform incident:
 
 ## Testing and change control
 
-- 1340 tests in 61 files under `tests/`: unit, integration, adversarial and golden-parity.
+- 1358 tests in 61 files under `tests/`: unit, integration, adversarial and golden-parity.
 - CI (`.github/workflows/ci.yml`) runs on every push: pre-commit, tests, a check that the README and
   Overview page test counts do not exceed what pytest collects (`tools/check_public_claims.py`), and the
   frontend build. `main` requires the two checks to pass, up to date with `main`, administrators included.

@@ -1,8 +1,8 @@
 """Server-level integration tests for the cluster_context signal (Phase 31).
 
-Covers: solo golden parity for the four shipped examples (exact pins captured
-pre-change on the ``pre-cluster-signal`` baseline), the boosted-vs-control
-contract, end-to-end re-triage self-exclusion, and intra-batch correlation.
+Covers: solo golden parity for the four shipped examples (exact pins, see
+``GOLDEN_SOLO``), the boosted-vs-control contract,
+end-to-end re-triage self-exclusion, and intra-batch correlation.
 """
 
 from __future__ import annotations
@@ -17,15 +17,15 @@ from adte.store.audit_log import init_db
 
 EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 
-# Golden pins captured on pre-change main (tag pre-cluster-signal, fresh DB,
-# mock TI, no LLM key).  Solo alerts MUST keep these exact values — the
-# cluster_context signal is not applicable without correlated siblings, so
-# Phase 31 may not move them by a single point.
+# Golden pins (fresh DB, mock TI, no LLM key).  Solo alerts MUST keep these
+# exact values: the cluster_context signal is not applicable without correlated
+# siblings.  Captured before Phase 31 (tag pre-cluster-signal); three were
+# re-pinned by Waiver #4, the login-hour time zone fix (docs/DECISIONS.md).
 GOLDEN_SOLO = {
-    "incident_account_takeover_tor_exfil.json": ("high_risk", 99, 83),
-    "incident_impossible_travel_mfa_fatigue.json": ("high_risk", 99, 85),
+    "incident_account_takeover_tor_exfil.json": ("high_risk", 100, 84),
+    "incident_impossible_travel_mfa_fatigue.json": ("high_risk", 90, 90),
     "incident_benign_vpn_travel.json": ("low_risk", 5, 55),
-    "incident_needs_human_ambiguous.json": ("medium_risk", 43, 57),
+    "incident_needs_human_ambiguous.json": ("medium_risk", 53, 62),
 }
 
 
@@ -79,7 +79,7 @@ class TestSoloGoldenParity:
     def test_example_solo_pins_unchanged(
         self, filename: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Each example, triaged into a FRESH DB, keeps its pre-Phase-31 pins."""
+        """Each example, triaged into a FRESH DB, keeps its golden pins."""
         import adte.server as srv
 
         db_path = tmp_path / f"golden_{filename}.db"

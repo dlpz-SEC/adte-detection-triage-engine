@@ -206,16 +206,16 @@ class TestBlankKeys:
 
 
 class TestExampleScoresWithLiveKeys:
-    def test_high_risk_example_keeps_99_85_when_the_feed_calls_its_public_ip_clean(
+    def test_high_risk_example_keeps_90_90_when_the_feed_calls_its_public_ip_clean(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """With live keys, the HIGH_RISK example's attacker IP stays on the mock.
 
         198.51.100.23 is a TEST-NET address that a live provider calls clean,
         which used to drop the example to 79.  Here the stub feed also calls
-        the example's one real public IP clean, so the full 99/85 pin holds;
+        the example's one real public IP clean, so the full 90/90 pin holds;
         a real feed that flagged that IP above 0.95 could move the confidence,
-        never the 99.
+        never the 90.
         """
         import adte.intel.threat_intel as ti
         import adte.server as srv
@@ -238,8 +238,8 @@ class TestExampleScoresWithLiveKeys:
 
         assert (body["verdict"], body["risk_score"], body["confidence"]) == (
             "high_risk",
-            99,
-            85,
+            90,
+            90,
         )
         assert "198.51.100.23" not in client.calls
         assert client.calls  # the real public IP did go live

@@ -14,8 +14,9 @@ Orchestrates the full NIST 800-61 Detection & Analysis workflow:
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, tzinfo
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from adte.decision_policy import (
     SIGNAL_WEIGHTS,
@@ -62,6 +63,24 @@ def _ensure_aware(dt: datetime) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt
+
+
+def _baseline_zone(name: str) -> tuple[tzinfo, str]:
+    """Resolve a baseline's IANA zone name, falling back to UTC.
+
+    Args:
+        name: Zone name from ``LoginHourRange.timezone``.
+
+    Returns:
+        ``(zone, label)``.  An unknown name gives UTC and a label that says so,
+        so the rationale never names a zone that was not used.
+    """
+    try:
+        return ZoneInfo(name), name
+    except (KeyError, ValueError, OSError):
+        # OSError: Python 3.11 raises it for a folder name such as "America".
+        # Not ZoneInfo("UTC"): that also raises when no zone data is installed.
+        return timezone.utc, f"UTC; unknown time zone {name!r}"
 
 
 # MFA fatigue detection parameters.
@@ -670,8 +689,8 @@ class TriageEngine:
     def _compute_login_hour_anomaly(self) -> SignalResult:
         """Evaluate login-hour anomaly signal.
 
-        Compares sign-in timestamps against the user's baseline
-        login-hour window.
+        Converts each timestamp to the baseline's time zone, then compares
+        its clock time against the user's login-hour window.
 
         Returns:
             ``(score, rationale, confidence)`` tuple.
@@ -683,9 +702,14 @@ class TriageEngine:
         if not events:
             return (0.0, "No sign-in events to evaluate", 0.3)
 
+        zone, zone_label = _baseline_zone(baseline.timezone)
         outside_count = 0
         for event in events:
-            event_time = event.timestamp.time()
+            try:
+                event_time = _ensure_aware(event.timestamp).astimezone(zone).time()
+            except OverflowError:
+                # Caller-supplied date too close to year 1 or 9999 to convert.
+                event_time = event.timestamp.time()
             if baseline.start <= baseline.end:
                 in_window = baseline.start <= event_time <= baseline.end
             else:
@@ -699,7 +723,7 @@ class TriageEngine:
                 0.0,
                 f"All {len(events)} events within baseline hours "
                 f"({baseline.start.strftime('%H:%M')}–{baseline.end.strftime('%H:%M')} "
-                f"{baseline.timezone})",
+                f"{zone_label})",
                 0.8,
             )
 
@@ -710,7 +734,7 @@ class TriageEngine:
             score,
             f"{outside_count}/{len(events)} events outside baseline hours "
             f"({baseline.start.strftime('%H:%M')}–{baseline.end.strftime('%H:%M')} "
-            f"{baseline.timezone})",
+            f"{zone_label})",
             confidence,
         )
 

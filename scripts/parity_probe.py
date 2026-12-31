@@ -47,7 +47,8 @@ REPO = Path(__file__).resolve().parent.parent
 EXAMPLES = REPO / "examples"
 
 # Identity incidents -- canonical NormalizedIncident payloads.  These carry the
-# non-file golden pins (99/99/5/43) that MUST stay byte-identical.
+# non-file golden pins (GOLDEN_SOLO in tests/test_cluster_integration.py).  They
+# move only under a recorded waiver (Waiver #4 moved three of them).
 IDENTITY = [
     "incident_account_takeover_tor_exfil.json",
     "incident_impossible_travel_mfa_fatigue.json",
