@@ -26,7 +26,7 @@ from adte.decision_policy import (
     compute_confidence,
 )
 from adte.intel.sigma_fp_registry import FPRegistry
-from adte.intel.threat_intel import check_file_hash, check_threat_intel
+from adte.intel.threat_intel import _HASH_TYPE_BY_LENGTH, check_file_hash, check_threat_intel
 from adte.models import (
     FileReputationResult,
     NormalizedIncident,
@@ -92,6 +92,7 @@ _MFA_WINDOW_MINUTES: float = 10.0
 #   hostile many-file alert cannot blow the route deadline; _HASH_RE keeps
 #   malformed hashes out of check_file_hash (which would raise ValueError).
 _MAX_HASH_LOOKUPS: int = 5
+_LOOKUP_LIMIT: str = "lookup limit reached"  # why a hash past that cap is not checked
 _HASH_RE: re.Pattern[str] = re.compile(r"[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}")
 
 # Recommended actions keyed by verdict.
@@ -103,7 +104,7 @@ _RECOMMENDED_ACTIONS: dict[Verdict, str] = {
 
 
 def _not_checked(result: FileReputationResult) -> str | None:
-    """Say why VirusTotal did not check a hash.
+    """Say why a hash was not checked.
 
     Args:
         result: A hash lookup result.
@@ -112,6 +113,8 @@ def _not_checked(result: FileReputationResult) -> str | None:
         The cause (e.g. ``"VirusTotal rate limit hit"``), or ``None`` when the
         result is an answer.
     """
+    if result.source == "lookup-cap":
+        return _LOOKUP_LIMIT
     if result.source != "virustotal-error":
         return None
     detail = result.providers[0].detail if result.providers else "request failed"
@@ -271,14 +274,23 @@ class TriageEngine:
             file_hash = (artifact.sha256 or artifact.sha1 or artifact.md5).lower()
             if not file_hash or file_hash in seen_hashes:
                 continue
-            if len(seen_hashes) >= _MAX_HASH_LOOKUPS:
-                break
-            seen_hashes.add(file_hash)
+            over_limit = len(seen_hashes) >= _MAX_HASH_LOOKUPS
+            if not over_limit:
+                seen_hashes.add(file_hash)
             # Embedded verdict present → no lookup needed (the signal reads
             # it straight off the artifact).
             if artifact.vt_positives is not None and artifact.vt_total:
                 continue
             if _HASH_RE.fullmatch(file_hash):
+                if over_limit:  # never looked up: recorded as not checked, not dropped
+                    self._file_reputation_results[file_hash] = FileReputationResult(
+                        file_hash=file_hash,
+                        hash_type=_HASH_TYPE_BY_LENGTH[len(file_hash)],
+                        is_malicious=False,
+                        confidence=0.0,
+                        source="lookup-cap",
+                    )
+                    continue
                 try:
                     self._file_reputation_results[file_hash] = check_file_hash(file_hash)
                 except ValueError:
@@ -408,9 +420,11 @@ class TriageEngine:
             ]
         elif self._unchecked_cause:
             # A missing check is not evidence of safety: hold, never auto-close.
+            # A re-run meets the same limit, so only a failed lookup can clear on one.
+            hint = "Look up the hash" if _LOOKUP_LIMIT in self._unchecked_cause else "Re-run triage"
             self._recommended_action = (
                 f"Do not auto-close: file hash not checked ({self._unchecked_cause}). "
-                "Re-run triage or review by hand"
+                f"{hint} or review by hand"
             )
             self._actions = ["recheck_file_hash"]
         else:
@@ -858,9 +872,10 @@ class TriageEngine:
           verdict is present but came back clean
         - clean scan / clean lookup → 0 points, but the signal still fires
           (negative evidence is applicable)
-        - hash lookup that failed → no candidate at all: it is not a clean
-          scan.  Its cause goes to ``_unchecked_cause`` and into the rationale,
-          unless another event carries a scan of the same hash
+        - hash lookup that failed, or that ``_MAX_HASH_LOOKUPS`` ruled out → no
+          candidate at all: it is not a clean scan.  Its cause goes to
+          ``_unchecked_cause`` and into the rationale, unless another event
+          carries a scan of the same hash
 
         ``vt_malicious`` deliberately carries **no** weight: it is an
         unvalidated, caller-supplied boolean, and honouring it made the

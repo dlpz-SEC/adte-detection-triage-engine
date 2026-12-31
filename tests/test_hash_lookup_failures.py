@@ -422,6 +422,48 @@ class TestLowRiskHold:
         assert "indicators were benign" in output["report"]["one_paragraph_summary"]
 
 
+class TestLookupLimit:
+    """Only an alert's first 5 hashes are considered for a lookup; the rest are not checked."""
+
+    FIVE_CLEAN = [_event(f"{i:064x}", positives=0, device="dev-001") for i in range(5)]
+
+    def _run(self, *events: dict[str, Any]) -> dict[str, Any]:
+        return _triage(*self.FIVE_CLEAN, *events, user="alice@contoso.com")
+
+    def test_sixth_file_past_the_limit_is_held(self, net, monkeypatch) -> None:
+        """Five clean scans must not auto-close an alert whose sixth file is malicious."""
+        _install(monkeypatch)
+        net.per_hash[UNKNOWN] = 58
+        clean = self._run()
+        output = self._run(_event(device="dev-001"))
+        assert net.vt_calls == []  # the limit still holds
+        assert output["verdict"] == "low_risk"
+        assert _numbers(output) == _numbers(clean)
+        assert _reason(output).endswith(
+            "; 1 other file hash(es) not checked (lookup limit reached)"
+        )
+        assert output["evidence"]["file_reputation"][UNKNOWN]["not_checked"] == (
+            "lookup limit reached"
+        )
+        assert output["actions"] == ["recheck_file_hash"]
+        assert output["safety"]["human_review_required"] is True
+        # A re-run meets the same limit, so the advice must not be to re-run.
+        assert output["recommended_action"] == (
+            "Do not auto-close: file hash not checked (lookup limit reached). "
+            "Look up the hash or review by hand"
+        )
+
+    @pytest.mark.parametrize("own_verdict", [True, False], ids=["same-event", "later-event"])
+    def test_embedded_verdict_past_the_limit_counts_as_checked(
+        self, own_verdict, net, monkeypatch
+    ) -> None:
+        _install(monkeypatch)
+        scanned = _event(positives=0, device="dev-001")
+        output = self._run(*([scanned] if own_verdict else [_event(device="dev-001"), scanned]))
+        assert "not checked" not in _reason(output)
+        assert output["actions"] == ["auto_close_incident", "update_baseline"]
+
+
 # --------------------------------------------------------------------------- #
 # Routes, queue and CLI                                                        #
 # --------------------------------------------------------------------------- #

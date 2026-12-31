@@ -15,8 +15,11 @@ SOAR/ticketing workflow, never by ADTE itself.
 2. **Human-in-the-loop by default** — Every `medium_risk` and `high_risk` verdict
    sets `human_review_required: true` in the output. Low-risk verdicts are the
    only ones cleared for unattended auto-close by a downstream system, and not
-   when a file hash in the alert could not be checked: that alert is held with
-   `human_review_required: true` and `actions: ["recheck_file_hash"]`.
+   when a file hash went unchecked because its lookup failed or fell past the
+   limit of 5 hashes per alert: that alert is held with
+   `human_review_required: true` and `actions: ["recheck_file_hash"]`. Known gap:
+   a malformed embedded verdict or a malformed hash does not hold the alert (D12
+   in [DECISIONS.md](DECISIONS.md)).
 3. **Determinism** — The same input always produces the same verdict. The LLM
    narrative layer is advisory only and can never change the verdict, risk score,
    confidence, or recommended action.
@@ -27,7 +30,7 @@ SOAR/ticketing workflow, never by ADTE itself.
 ## Output safety fields
 
 Each triage result carries a `safety` block (`engine._build_safety`) derived
-from the verdict and from whether every file hash was checked:
+from the verdict and from file-hash lookups that failed or were never made:
 
 | Field | Meaning |
 |-------|---------|

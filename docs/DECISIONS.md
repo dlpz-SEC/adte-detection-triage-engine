@@ -337,10 +337,11 @@ unfalsifiable. Each is real and each is logged here rather than silently dropped
 | D5 | **Fixed by Waiver #5 (2026-12-31).** **A VirusTotal outage is scored as a clean scan.** `intel/aggregator.py` falls back to the mock on a `*-error` source, which returns `synthetic-no-match` at confidence 0.0 → 0 points. The IP path enforces abstention (a neutral result is excluded from the average); the hash path does not | Real doctrine violation, but it lives in the intel layer, not the engine. F1b partially mitigates it — a `confirmed` event now keeps its floor through an outage; a non-confirmed one still scores 0 |
 | D6 | Tie-break between two candidates that tie on points is decided by `events[]` array order, which is attacker-influenceable | `max()` preserves today's precedence exactly. Adding a confidence-aware tie-break would move file-path confidence for reasons unrelated to F1b/F2 and no existing test would catch it |
 | D7 | `malicious_labels` counts *events*, not distinct files — one file emitting both a 554 and an 87105 reports "2 malicious file(s) total" | Pre-existing, cosmetic, and untested. Note the F2 fix narrows the label set: a flagged low-ratio event no longer qualifies, which is now correct |
-| D8 | `_MAX_HASH_LOOKUPS` bounds hashes *examined*, not lookups *performed* — five embedded-VT files (zero API calls) exhaust the budget, and the loop `break`s rather than continuing | Lives in `enrich()`, and its current counting is test-pinned |
+| D8 | **Consequence fixed by Waiver #5 (2026-12-31).** `_MAX_HASH_LOOKUPS` bounds hashes *examined*, not lookups *performed* — five embedded-VT files (zero API calls) exhaust the budget, and a sixth hash used to be dropped in silence, so the alert could auto-close. It is now reported as not checked ("lookup limit reached") and holds a `low_risk` alert | The limit and its counting are unchanged on purpose: the counting is test-pinned |
 | D9 | An attacker-controlled file path renders a 40-point conviction as "skipped" in the UI — the frontend classifies via a regex over the rationale free text, so a file at `/tmp/unavailable/payload.exe` matches | Display-only, no score impact, no XSS (no `dangerouslySetInnerHTML`). The durable fix is a structural `skipped` boolean on the rationale entry instead of a regex over prose |
 | D10 | Per-incident hash dedupe makes evidence order-dependent: for two events sharing a hash, whether the lookup ran at all depends on which appears first | Pre-existing in `enrich()` |
 | D11 | The signal's new guard is stricter than `enrich()`'s skip guard, so a malformed embedded verdict yields neither an embedded candidate nor a lookup | **Accepted, not deferred** — fail-closed and correct. Tightening `enrich()` to match would change lookup call counts and redden two existing tests |
+| D12 | **A file can still go unchecked in silence in two ways** (found 2026-12-31): an embedded verdict with impossible counts (80 of 72 engines) suppresses the lookup and is then ignored, and a hash that is not valid hex is never looked up. Neither is reported as not checked, so a `low_risk` alert with only such a file still recommends auto-close | Outside Waiver #5's scope. The first is D11 seen from the outcome. Both need malformed alert data |
 
 D5 and D9 are the two worth scheduling; the rest are cosmetic or need their own waiver.
 
@@ -480,7 +481,8 @@ the scores they were given; nothing is rescored.
 
 ## Waiver #5 (2026-12-31) — A failed hash lookup is "not checked", not clean
 
-A bug fix in `adte/engine.py`, made under David's explicit plan approval. It closes D5 above.
+A bug fix in `adte/engine.py`, made under David's explicit plan approval. It closes D5 above and
+the harmful half of D8.
 `models.py`, `adapters/`, `decision_policy.py`, the signal weights, the verdict thresholds and the
 login-hour code are untouched.
 
@@ -501,6 +503,9 @@ went first, so an alert with a new public IP and a file never got its file check
   back, because without the cache, retries would otherwise drain the day's budget with nothing sent.
 - **`_compute_file_reputation`.** A failed lookup is no longer a candidate. The confirmed-FIM floor
   still applies and says "file hash not checked".
+- **The limit of 5 hashes.** A hash past `_MAX_HASH_LOOKUPS` with no embedded verdict is recorded as not
+  checked ("lookup limit reached") instead of dropped. Before, five clean scans followed by one malicious,
+  unscanned file scored `low_risk` and recommended auto-close. The limit and its counting are unchanged.
 - **`score()`.** If no file could be scored, a "not checked" entry is added after confidence is
   computed, so it cannot move it.
 - **`decide()` and `_build_safety()`.** A `low_risk` alert with an unchecked file is held.
@@ -534,12 +539,14 @@ One host file alert, no public IP, on this change's parent and after it (score/c
 | sha256("test"), rate limited | 53/37 | 33/39 |
 | Embedded 58/72, embedded 0/72, 404, live clean answer, no key | | unchanged |
 | Malicious file and a new public IP, VirusTotal healthy | 33 medium | 73 high |
+| Low risk; 5 clean embedded scans and a sixth file with no scan | 0/57, auto-close | 0/57, held |
 
 All eight examples are byte-identical in `scripts/parity_probe.py` before and after. Three assertions
 that expected `resolution == "synthetic"` for a failed unknown hash were re-pinned on purpose.
 
 ### Checked and left alone
 
+- **Malformed file data can still go unchecked in silence** (D12 above).
 - **The IP lookup has a similar fallback.** If every provider fails, the sample feed answers and is
   cached for 1 hour. It needs its own change.
 - **Drill reports.** Every drill file event carries its own VirusTotal verdict, so a drill never looks up

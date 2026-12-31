@@ -85,6 +85,9 @@ spent), nobody checked that file, and ADTE says so (`_unchecked_hash` in `aggreg
   `not_checked`. A `confirmed` file event keeps its 15-point floor.
 - **Low risk is held:** a `low_risk` alert with an unchecked file recommends `recheck_file_hash` instead
   of auto-close and sets `human_review_required`.
+- **The limit of 5:** only an alert's first 5 distinct hashes are considered for a lookup, scanned or not
+  (`_MAX_HASH_LOOKUPS` in `engine.py`). A later hash with no embedded verdict is also "not checked", with
+  the reason "lookup limit reached". A re-run meets the same limit, so look that hash up on its own.
 - **EICAR is the exception:** its three digests are a published test file, so the built-in sample still
   calls them malicious, with a "VirusTotal not checked" tag. This answer is not cached either.
 

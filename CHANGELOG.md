@@ -12,7 +12,8 @@ for an hour. Waiver #5 in `docs/DECISIONS.md` has the decisions and the before/a
 
 - **Lookup:** failures are never cached, and a call that was never sent costs no quota.
 - **Verdict:** an unchecked file adds no points and no confidence, and the reason says why. A low-risk
-  alert with an unchecked file is held for review instead of auto-closed.
+  alert with an unchecked file is held for review instead of auto-closed. A hash past the limit of 5 per
+  alert counts as unchecked too.
 - **Order:** file hashes are looked up before IPs, because files have no other source. Cost: a new IP in
   the same alert can lack VirusTotal's answer for up to 1 hour.
 - **Unchanged:** weights, thresholds, sample mode, and the output of all eight examples.
