@@ -23,7 +23,8 @@ import os
 import re
 import threading
 import time
-from typing import Any
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Literal
 
 import anthropic
 
@@ -40,7 +41,17 @@ _REQUIRED_KEYS: frozenset[str] = frozenset(
     {"narrative", "mitre_tactics", "mitre_techniques", "nist_phases", "confidence_note"}
 )
 
-_LLM_MODEL: str = "claude-opus-4-5"
+_LLM_MODEL: str = "claude-opus-5-6"
+
+# This model always thinks; effort is the only control over how much. A short
+# summary of an already-decided verdict needs little.
+_LLM_EFFORT: Literal["low", "medium", "high", "xhigh", "max"] = "low"
+
+# Two attempts (one SDK retry) plus the pause between them fit the deadline:
+# 12 + 0.5 + 12 = 24.5 s. The deadline is enforced separately because the SDK
+# timeout is per network phase and a retry-after header can add up to 60 s.
+_LLM_ATTEMPT_TIMEOUT_SECS: float = 12.0
+_LLM_DEADLINE_SECS: float = 25.0
 
 # In-memory response cache for Claude summaries: a repeated triage of the
 # same decision output (same verdict/score/rationale) within the TTL skips
@@ -387,7 +398,9 @@ def _parse_llm_response(text: str) -> dict[str, Any] | None:
     """Parse and validate the JSON dict from the LLM response text.
 
     Strips markdown code fences if present, then parses as JSON and
-    validates that all required keys are present.
+    validates that all required keys are present.  An unusable reply is
+    logged with the reason only, never its text, which may repeat
+    untrusted alert content.
 
     Args:
         text: Raw text from the LLM response.
@@ -402,7 +415,8 @@ def _parse_llm_response(text: str) -> dict[str, Any] | None:
 
     try:
         result: dict[str, Any] = json.loads(text.strip())
-        if _REQUIRED_KEYS.issubset(result.keys()):
+        missing = _REQUIRED_KEYS.difference(result.keys())
+        if not missing:
             # The model may cite a CSF 1.1 ID or invent one; only IDs ADTE
             # can stand behind reach the report.
             phases = result.get("nist_phases")
@@ -414,9 +428,11 @@ def _parse_llm_response(text: str) -> dict[str, Any] | None:
                 )
             )
             return result
+        reason = f"missing keys: {', '.join(sorted(missing))}"
     except (json.JSONDecodeError, AttributeError):
-        pass
+        reason = "not a JSON object"
 
+    _log.warning("LLM reply unusable (%s) — falling back to deterministic summary", reason)
     return None
 
 
@@ -426,8 +442,9 @@ def _call_claude(prompt: str) -> dict[str, Any] | None:
     Uses prompt caching on the system prompt (cache_control: ephemeral)
     to reduce latency and cost on repeated calls.
 
-    Returns None if the call fails for any reason, so callers can
-    transparently fall back to the deterministic path.
+    Returns None if the call fails for any reason, outlives
+    ``_LLM_DEADLINE_SECS``, or ends early (refused or cut off), so callers
+    can transparently fall back to the deterministic path.
 
     Args:
         prompt: The user-turn prompt text.
@@ -435,25 +452,36 @@ def _call_claude(prompt: str) -> dict[str, Any] | None:
     Returns:
         Parsed structured dict on success, None on failure.
     """
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        client = anthropic.Anthropic()
-        message = client.messages.create(
-            model=_LLM_MODEL,
-            max_tokens=1024,
-            # System prompt is stable across calls; cache_control: ephemeral
-            # tells the API to cache it for up to 5 minutes, reducing cost on
-            # repeated triage runs within the same session.
-            system=[
-                {
-                    "type": "text",
-                    "text": _SYSTEM_PROMPT,
-                    "cache_control": {"type": "ephemeral"},
-                }
-            ],
-            messages=[{"role": "user", "content": prompt}],
-            timeout=30.0,  # generous but bounded — SOC workflows can't hang
-        )
-        text = message.content[0].text
+        client = anthropic.Anthropic(max_retries=1)
+        message = pool.submit(
+            lambda: client.messages.create(
+                model=_LLM_MODEL,
+                max_tokens=4096,  # covers thinking as well as the reply
+                output_config={"effort": _LLM_EFFORT},
+                # System prompt is stable across calls; cache_control: ephemeral
+                # tells the API to cache it for up to 5 minutes, reducing cost on
+                # repeated triage runs within the same session.
+                system=[
+                    {
+                        "type": "text",
+                        "text": _SYSTEM_PROMPT,
+                        "cache_control": {"type": "ephemeral"},
+                    }
+                ],
+                messages=[{"role": "user", "content": prompt}],
+                timeout=_LLM_ATTEMPT_TIMEOUT_SECS,
+            )
+        ).result(timeout=_LLM_DEADLINE_SECS)
+        if message.stop_reason != "end_turn":
+            _log.warning(
+                "LLM reply not finished (%s) — falling back to deterministic summary",
+                message.stop_reason,
+            )
+            return None
+        # A thinking block can come before the text, so pick blocks by type.
+        text = "".join(block.text for block in message.content if block.type == "text")
         return _parse_llm_response(text)
     except Exception as exc:
         # Broad catch is intentional: network errors, rate limits, and
@@ -462,6 +490,9 @@ def _call_claude(prompt: str) -> dict[str, Any] | None:
             "LLM call failed (%s) — falling back to deterministic summary", type(exc).__name__
         )
         return None
+    finally:
+        # Don't wait: a call past the deadline ends on its own timeout.
+        pool.shutdown(wait=False)
 
 
 # ------------------------------------------------------------------ #
