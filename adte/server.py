@@ -1270,7 +1270,7 @@ def triage() -> Any:
             # it runs after decide(), so it cannot influence the verdict.
             # Bound live threat-intel calls per alert, in count and in time.
             with lookup_budget(deadline=ti_deadline):
-                _prewarm_threat_intel(incident)  # newest IPs first, in parallel
+                _prewarm_threat_intel(engine, incident)  # files, then newest IPs, in parallel
                 engine.enrich()
             return engine.score().decide().llm_enrich().to_output(use_llm=use_llm)
 
@@ -1375,7 +1375,7 @@ def _triage_incident(
     engine = TriageEngine(incident, user_profile, fp_registry, cluster_context=cluster_ctx)
     # Bound live threat-intel calls per alert, in count and in time.
     with lookup_budget(deadline=ti_deadline):
-        _prewarm_threat_intel(incident)  # newest IPs first, in parallel
+        _prewarm_threat_intel(engine, incident)  # files, then newest IPs, in parallel
         engine.enrich()
     output = engine.score().decide().llm_enrich().to_output(use_llm=False)
     output = _finalize_output(output, incident)
@@ -1410,8 +1410,11 @@ def _case_summaries(results: list[dict[str, Any]], case_db: str | Path) -> list[
     return summaries
 
 
-def _prewarm_threat_intel(incident: NormalizedIncident) -> None:
-    """Spend an alert's live-lookup budget on its newest events first.
+def _prewarm_threat_intel(engine: TriageEngine, incident: NormalizedIncident) -> None:
+    """Look up an alert's files, then spend its IP budget on the newest events first.
+
+    File hashes go first: VirusTotal allows one call per 15 s for IPs and
+    hashes together, and files have no other source (``engine.enrich_files``).
 
     ``engine.enrich()`` looks IPs up in stored event order, and Sentinel
     incidents are stored oldest first, so under the per-alert cap
@@ -1426,8 +1429,10 @@ def _prewarm_threat_intel(incident: NormalizedIncident) -> None:
     up and the same ones capped as when they ran one at a time.
 
     Args:
+        engine: The engine about to enrich the alert.
         incident: The alert about to be enriched.
     """
+    engine.enrich_files()
     prefetch_threat_intel(e.ip_address for e in reversed(incident.events) if e.ip_address)
 
 
@@ -1971,7 +1976,7 @@ def queue() -> Any:
             cluster_ctx = peek_correlation_context(incident, DB_PATH)
             engine = TriageEngine(incident, user_profile, fp_registry, cluster_context=cluster_ctx)
             with lookup_budget():  # bound live threat-intel calls per alert
-                _prewarm_threat_intel(incident)  # newest IPs first
+                _prewarm_threat_intel(engine, incident)  # files, then newest IPs
                 engine.enrich()
             output = engine.score().decide().to_output()
         except Exception as exc:
@@ -2573,6 +2578,8 @@ def intel_hash() -> Any:
         JSON object with ``hash``, ``hash_type``, ``is_malicious``,
         ``confidence``, ``positives``, ``total``, ``source``, ``tags``,
         ``permalink``, ``queried_at``, ``providers`` and ``resolution`` (200).
+        ``is_malicious``, ``confidence`` and ``resolution`` are null when
+        VirusTotal did not check the hash; ``providers[0].detail`` says why.
         ``{"error": "..."}`` with a fixed message on bad input (400, the
         input is never echoed) or ``"Intel lookup failed"`` (500).
     """
@@ -2586,12 +2593,13 @@ def intel_hash() -> Any:
     except Exception as exc:
         _log.error("Intel hash lookup failed (%s)", type(exc).__name__)
         return jsonify({"error": "Intel lookup failed"}), 500
+    checked = r.source != "virustotal-error"
     return jsonify(
         {
             "hash": r.file_hash,
             "hash_type": r.hash_type,
-            "is_malicious": r.is_malicious,
-            "confidence": r.confidence,
+            "is_malicious": r.is_malicious if checked else None,
+            "confidence": r.confidence if checked else None,
             "positives": r.positives,
             "total": r.total,
             "source": r.source,

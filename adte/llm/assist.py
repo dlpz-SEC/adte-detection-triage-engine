@@ -250,10 +250,14 @@ def _build_deterministic_summary(decision_output: dict[str, Any]) -> dict[str, A
 
     # --- Narrative ---
     if not fired:
+        # Held by the engine: a file could not be checked, so "benign" is unknown.
+        held = "recheck_file_hash" in decision_output.get("actions", [])
         narrative = (
-            f"Verdict: {verdict_label} (score {risk_score}/100, "
-            f"confidence {confidence}%). "
-            f"No signals fired — all {len(quiet)} indicators were benign."
+            f"Verdict: {verdict_label} (score {risk_score}/100, confidence {confidence}%). "
+        ) + (
+            "No signals fired, but a file hash was not checked."
+            if held
+            else f"No signals fired — all {len(quiet)} indicators were benign."
         )
     else:
         signal_parts = [f"{r['signal'].replace('_', ' ')} ({r['detail']})" for r in fired]

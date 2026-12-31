@@ -275,8 +275,8 @@ def check_file_hash(file_hash: str) -> FileReputationResult:
     determines the digest algorithm from its length, then delegates to the
     module-level ``ThreatIntelAggregator`` singleton which queries
     VirusTotal (the only hash-capable configured source) or falls back to a
-    deterministic mock when no VirusTotal key is set.  Results are cached
-    per hash for the lifetime of the server process.
+    deterministic mock when no VirusTotal key is set.  Answers are cached
+    per hash for an hour; a failed lookup is not cached.
 
     Args:
         file_hash: Hex-encoded MD5 (32 chars), SHA-1 (40 chars), or SHA-256
@@ -284,7 +284,8 @@ def check_file_hash(file_hash: str) -> FileReputationResult:
             lowercase before lookup.
 
     Returns:
-        A ``FileReputationResult`` with reputation data.
+        A ``FileReputationResult`` with reputation data, or one with
+        ``source="virustotal-error"`` when VirusTotal did not check the hash.
 
     Raises:
         ValueError: If *file_hash* is not a valid MD5/SHA-1/SHA-256 hex

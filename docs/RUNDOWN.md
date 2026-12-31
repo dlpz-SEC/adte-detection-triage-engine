@@ -315,10 +315,10 @@ The admin key is the only credential that can delete data. Keep it out of any sh
 | Device Novelty | 15 pts | Device ID compared against user's known inventory |
 | Login Hour Anomaly | 10 pts | Sign-in timestamp vs. user's baseline login-hour window |
 | Cluster Context | +15 pts (additive) | Correlated-case context (shared source IP/user, 60-min window): sibling volume (1 → +5, 2 → +8, 3+ → +10) + kill-chain progression (+5), capped at 15 — applied on top of the 0–100 core score, final capped at 100. Only present when the alert actually correlates; solo alerts score byte-identically to the 5-core-signal engine. |
-| File Reputation | +40 pts (additive) | File-hash verdicts from Wazuh FIM/VirusTotal alerts — the embedded VT verdict wins ties (zero API cost), with a bounded live hash lookup as fallback. Best-evidence, not an exclusive ladder: malicious ratio ≥ 0.5 → +40, partial detections → +20, a `confirmed` file event keeps a +15 floor even when a scan came back clean, clean → 0. Registered only when file evidence exists; non-file alerts score byte-identically. Aggravator only, never a mitigator. |
+| File Reputation | +40 pts (additive) | File-hash verdicts from Wazuh FIM/VirusTotal alerts — the embedded VT verdict wins ties (zero API cost), with a bounded live hash lookup as fallback. Best-evidence, not an exclusive ladder: malicious ratio ≥ 0.5 → +40, partial detections → +20, a `confirmed` file event keeps a +15 floor even when a scan came back clean, clean → 0. A lookup that failed is "not checked": 0 points, no confidence, never counted as clean. Registered only when file evidence exists; non-file alerts score byte-identically. Aggravator only, never a mitigator. |
 
 **Verdict thresholds:**
-- `risk_score < 30` → `low_risk` — auto-close
+- `risk_score < 30` → `low_risk` — auto-close (held for review if a file hash could not be checked)
 - `30 ≤ risk_score ≤ 70` → `medium_risk` — escalate for analyst review
 - `risk_score > 70` → `high_risk` — disable account, revoke sessions, P1 escalation
 
@@ -554,7 +554,7 @@ ADTE is **live on Railway only**, at [https://autonomousdetection.up.railway.app
 
 ### Critical Before Going Public
 
-- **TI result caching + quota — addressed in Phase 29.** The aggregator now fronts all three providers with a bounded 1-hour TTL cache (in-memory, per process) and enforces per-provider daily quotas (`ADTE_TI_QUOTA_<PROVIDER>`; defaults AbuseIPDB 1000 / VT 500 / OTX 10000) that skip a provider once spent and fall back to mock when all are exhausted — so repeated-IP and high-cardinality demo traffic no longer burns free-tier quota. A cross-process/persistent cache (SQLite or Redis) is still the next step only if the app scales past a single process.
+- **TI result caching + quota — addressed in Phase 29.** The aggregator now fronts all three providers with a bounded 1-hour TTL cache (in-memory, per process) and enforces per-provider daily quotas (`ADTE_TI_QUOTA_<PROVIDER>`; defaults AbuseIPDB 1000 / VT 500 / OTX 10000) that skip a provider once spent. IP lookups fall back to mock when all are exhausted; a file hash is reported as not checked — so repeated-IP and high-cardinality demo traffic no longer burns free-tier quota. A cross-process/persistent cache (SQLite or Redis) is still the next step only if the app scales past a single process.
 - **Live SIEM connectivity:** The Wazuh Indexer lives at a local VM address (`192.168.127.129:9200`) — not reachable from a public cloud host without a VPN tunnel or exposing the VM's port publicly. The queue endpoint walks the live-source ladder (wazuh → sentinel) and falls back gracefully to the 8 seeded demo incidents (`source: "demo"`, labeled DEMO MODE) when no live adapter is configured or reachable — the expected hosted state.
 
 ### Recruiter Access Model (live today)

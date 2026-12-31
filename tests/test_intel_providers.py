@@ -628,7 +628,8 @@ class TestHashRows:
         vt.check_hash.assert_not_called()
         row = _rows(result)["virustotal"]
         assert (row.status, row.detail, row.is_malicious) == ("rate_limited", BUDGET, None)
-        assert result.resolution == "synthetic"
+        # Re-pinned from "synthetic" (Waiver #5): nobody answered, so no sample either.
+        assert result.resolution is None
 
     def test_live_answer(self) -> None:
         vt = MagicMock(spec=VirusTotalClient)

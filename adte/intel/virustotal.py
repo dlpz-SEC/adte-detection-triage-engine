@@ -44,6 +44,12 @@ _TIMEOUT = 10  # seconds
 # already excludes from the confidence average.
 _MAX_THROTTLE_WAIT: float = 0.0
 
+# Internal markers on a neutral hash result.  The aggregator needs both facts
+# and ``failure`` cannot carry them: no request was sent (give the quota back),
+# or VirusTotal answered that it does not know the hash (not a failed lookup).
+HASH_NOT_SENT = "not-sent"
+HASH_NOT_FOUND = "not-found"
+
 
 # _neutral() mirrors the same helper in abuseipdb.py and otx.py.
 # Each copy uses a different source string so the aggregator can identify
@@ -74,6 +80,7 @@ def _neutral_hash(
     file_hash: str,
     hash_type: Literal["md5", "sha1", "sha256"],
     failure: Literal["rate_limited", "error"],
+    *tags: str,
 ) -> FileReputationResult:
     """Return a neutral result indicating a failed or skipped hash lookup.
 
@@ -81,6 +88,8 @@ def _neutral_hash(
         file_hash: The hash that could not be queried.
         hash_type: The digest algorithm implied by *file_hash*'s length.
         failure: Why the lookup failed; shown per provider, never scored.
+        *tags: ``HASH_NOT_SENT`` or ``HASH_NOT_FOUND``, read by the aggregator,
+            which never passes them on.
 
     Returns:
         A ``FileReputationResult`` with zero confidence and source
@@ -94,7 +103,7 @@ def _neutral_hash(
         positives=None,
         total=None,
         source="virustotal-error",
-        tags=[],
+        tags=list(tags),
         permalink="",
         queried_at=datetime.now(timezone.utc),
         failure=failure,
@@ -261,7 +270,9 @@ class VirusTotalClient:
         Returns:
             A ``FileReputationResult``.  On HTTP error, network failure, or
             a response that cannot be parsed, returns a neutral result with
-            ``source="virustotal-error"`` and logs a warning.
+            ``source="virustotal-error"`` and logs a warning.  That result is
+            tagged ``HASH_NOT_FOUND`` for a 404, and ``HASH_NOT_SENT`` when
+            the rate-limit window skipped the call.
         """
         if not self._api_key:
             _log.warning(
@@ -275,10 +286,11 @@ class VirusTotalClient:
 
         # Rate-limit window still closed → SKIP, never sleep (see check()).
         # The embedded Wazuh/VirusTotal verdict is preferred anyway, so a
-        # skipped hash lookup only affects alerts that carry no verdict.
+        # skipped hash lookup only affects alerts that carry no verdict: their
+        # file is reported as not checked.
         if not self._claim_window(self._rate_limit_sleep):
             _log.info("VirusTotalClient: rate-limit window open, skipping hash %s", file_hash)
-            return _neutral_hash(file_hash, hash_type, "rate_limited")
+            return _neutral_hash(file_hash, hash_type, "rate_limited", HASH_NOT_SENT)
 
         try:
             response = requests.get(url, headers=headers, timeout=_TIMEOUT)
@@ -291,7 +303,10 @@ class VirusTotalClient:
                 file_hash,
                 type(exc).__name__,
             )
-            return _neutral_hash(file_hash, hash_type, failure_kind(exc))
+            not_found = exc.response is not None and exc.response.status_code == 404
+            return _neutral_hash(
+                file_hash, hash_type, failure_kind(exc), *([HASH_NOT_FOUND] if not_found else [])
+            )
 
         try:
             attributes = response.json().get("data", {}).get("attributes", {})

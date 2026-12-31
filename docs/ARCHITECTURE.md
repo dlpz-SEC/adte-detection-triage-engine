@@ -80,7 +80,7 @@ The base risk score is `sum(core signal scores)` (with skipped-signal weight red
 Maps the aggregate risk score to a categorical verdict using fixed thresholds.
 Each verdict carries a *recommended* action for the analyst — ADTE surfaces it,
 it does not perform it:
-- `risk_score < 30` → `low_risk` → recommend auto-close / update baseline
+- `risk_score < 30` → `low_risk` → recommend auto-close / update baseline, or hold for review if a file hash could not be checked
 - `30 ≤ risk_score ≤ 70` → `medium_risk` → recommend analyst review
 - `risk_score > 70` → `high_risk` → recommend disable account, revoke sessions, escalate P1
 
