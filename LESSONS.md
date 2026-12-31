@@ -81,6 +81,12 @@ you set BEFORE `import adte.server` (test keys, quota overrides) gets silently r
 set env vars AFTER the import (conftest's autouse fixture already runs post-import, which is why
 pytest never hits this).
 
+**2026-12-17 repeat, the other direction:** blanking or deleting `ADTE_*` vars before the import
+does not make a probe "no keys" either. The `.env` keys load anyway and the probe makes live
+AbuseIPDB/VirusTotal/OTX calls (the startup log said "3/3 sources configured"; caught only
+because the log showed real HTTP errors). For an offline probe, first replace `dotenv.load_dotenv`
+with a no-op and block `socket.socket.connect`, then check the log says "0/3".
+
 ---
 
 ### 2026-07-10 — Verifying an auth-gated deploy without credentials
@@ -1106,3 +1112,82 @@ all 8 examples, with `PYTHONPATH` forced to the tree under test, or the editable
 mutation of the math that makes the pins fail. A mutation script must show it applied (`git diff --stat`) before its test
 run counts: mine silently matched nothing twice (CRLF in a multi-line match, then a pattern that occurs twice), and the
 "unmutated" run looked like a result.
+
+### 2026-12-17 — A public page's claims outlive a feature's visibility, and a fallback must be described by its path
+
+**Rule:** when `app.jsx` hides or removes a view (`hidden: true` in NAV, the roadmap's 2026-12-14 decision), grep `overview.jsx`
+and `README.md` for its label the same day: the Overview still listed Agentic Analysis as a live console view. When a page
+describes a failure case, name the path the code takes, not the outcome: an unavailable VirusTotal hash lookup was written as
+"scored as no detections", but `virustotal.py` returns a neutral result that `aggregator.py` replaces with `_mock_hash_lookup`
+(a small sample table; a miss scores 0). A determinism claim needs the input list checked too: the bundled Tor example
+(185.220.101.45) is a public IP, so only the three documentation ranges always answer from the synthetic feed.
+
+### 2026-12-17 — A review covers the diff it read, and a plan's "stop and show" gate is not met by a summary
+
+**Rule:** name which commit a reviewer saw; edits made after its snapshot are unreviewed, so run a second fresh reviewer on the
+final diff (it found four more overstatements). When the plan says "stop and show David X before pushing", the question that asks
+for the go carries X itself (build, claims check, collect count, screenshots, per-claim verdicts), not a recap: a go for "commit
+and PR" was taken as covering the push and David had to ask for the evidence afterwards.
+
+### 2026-12-17 — Probing a local ADTE with the main folder's `.env` spends real provider quota
+
+**Rule:** a probe script run from the main folder loads `.env` (three live threat-intel keys) and makes real AbuseIPDB and
+VirusTotal calls, even for a hash like EICAR. Strip `ADTE_*` from the environment and run from a worktree (no `.env`) for a
+keyless control; the keyless result (`synthetic-no-match`, score 33) is also what a live answer is told apart from. A live-site
+check needs David's own login and a hash outside the mock table (the mock holds only EICAR and one demo entry).
+
+### 2026-12-17 — A pydantic ValidationError is a ValueError, so a route that maps ValueError to 400 reads provider data as bad input
+
+**Rule:** where a route answers `except ValueError` with "bad input", build every model from third-party data inside the
+client's own try, so a rejected value becomes that client's error result and never escapes. `/api/intel/hash` returned a false
+"hash must be 32, 40 or 64 hex characters" 400 for a valid hash, after spending a VirusTotal call, when VirusTotal sent a
+numeric threat label. My fix guarded that one field; the next two reviews found four more bodies (a fractional or negative
+count) that raised the same way, because the model call sat outside the try. Fix at the point every variant passes, then run
+a probe over the whole class of malformed bodies, not the one you saw. Still open, older than this change: a 400-digit count
+(`OverflowError`) and a 100,000-deep nested body (`RecursionError`) are not `ValueError` and give a generic 500.
+
+### 2026-12-17 — The false sentences in a rewritten README were the ones that generalised, so a refuter that searches wider finds what the author's own check missed
+
+**Rule:** after a README rewrite, run a fresh reviewer whose only job is to refute each claim from the code, and give it the
+wide-search order for every "only", "never", "every" and "each". My own pass checked every number and still shipped four false
+sentences: "only these routes are open" (`/version` and logout are too), "a signal with no data skips" (only travel and MFA
+skip), "triage reads only `is_malicious`" (it reads `confidence` too), and "the examples use documentation IPs" (one of four
+does). Each was a true fact stretched to a rule. Also: when a rule lives in a gitignored file (`CLAUDE.md`), cite the tracked
+one (`CONTRIBUTING.md`), or the public README points at text a reader cannot open. A probe that builds a client from the
+environment can silently take the mock path; pass the key to the constructor and print the `resolution` before trusting it.
+
+### 2026-12-19 — A research agent's "verified" field list is a candidate until the vendor's own schema confirms it
+
+**Rule:** before a source enters a plan because it carries a field (device ID, user, geo), fetch the
+vendor's own schema or a published sample for that exact path. A first-pass research agent marked
+Okta as carrying a device ID on the strength of a third-party gist. A second fetch of Okta's pages
+could not confirm `client.device` was an ID rather than a device type (the schema sub-objects render
+collapsed). The plan then needed a gate and a named fallback (Entra ID sign-in logs). Re-fetch every
+field a decision rests on, and mark the rest unverified in the doc.
+
+### 2026-12-19 — A "covers every route" guard is tested by walking the route table, not a hand list
+
+**Rule:** when a guard claims to cover every route, build its test from `app.url_map`, add a sanity
+test that the walk still finds the known routes (so it cannot pass on zero), and keep skips in a
+named dict with a reason plus a test that each skip is still a live route. PR 35's shape guard
+covered every `get_json` caller, but its test listed six routes by hand and its docstring promised
+"routes added later" too; a route using `json.loads(request.get_data())` would have brought the 500
+back silently. Mutation-proved: a test-only PUT route parsing that way fails the walk. Also check a
+helper's claim before writing it: filling URL variables with `"1"` builds for every converter but
+the `uuid` route then 404s.
+
+### 2026-12-30 — A broad except hides a test's real API call, so count attempts instead of raising
+
+**Rule:** clear every paid or external key in `tests/conftest.py`, and prove it by loading a fake key,
+replacing the client with a stand-in that writes each attempt to a file, and requiring zero. Two safety
+tests called `generate_summary` with no mock. They looked offline because no key was set; a real key in
+`.env` would have made each full run send 2 paid calls. A stand-in that only raises proves nothing here:
+`_call_claude` catches every exception and returns the template, so the tests still pass.
+
+### 2026-12-30 — Check an LLM narrative against the raw alert, not only against the text it was given
+
+**Rule:** a grounded narrative can still be false when the engine's own output is false. All 4 live
+narratives matched ADTE's rationale, yet 3 stated wrong login hours: `_compute_login_hour_anomaly`
+prints the baseline's time zone but compares UTC times without converting. Converting the raw event
+times to the user's zone showed it (high_risk 12/14 outside, really 0/14; medium_risk 0/5, really 5/5).
+When a rationale names a unit or zone, check that the code uses it.
