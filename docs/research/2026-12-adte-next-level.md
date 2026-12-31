@@ -27,7 +27,7 @@ Gap list (10 lines):
 6. `login_hour_anomaly` always runs against a default 07:00-19:00 UTC baseline; `ip_reputation` returns 0 rather than skipping when there are no IPs. (R/adte/engine.py#L593, #L683)
 7. Field extraction is per-source Python: Wazuh event type comes from keyword hint lists; `from_sentinel` reads fixed keys and parses only ISO timestamps. (R/adte/adapters/wazuh.py#L163-L244, R/adte/models.py#L445)
 8. Source fields ADTE does not map are dropped (`extra="ignore"`); only the Sentinel raw path keeps a `raw_payload`. (R/adte/models.py#L320)
-9. Edge limits: a 1 MB body cap and a 4-level wrapper bound exist; a pre-parse nesting-depth and element-count limit is planned hardening (section 5). (R/adte/server.py#L508, #L909)
+9. Edge limits: a 1 MB body cap and a 4-level wrapper bound exist; nesting-depth and container-size limits, checked after parsing, were added later in [PR 35](https://github.com/dlpz-SEC/adte-detection-triage-engine/pull/35) (section 5). (R/adte/server.py#L508, #L909)
 10. Change control: `models.py`, `engine.py` and `adapters/` need a recorded waiver; a new module and `server.py` do not. (R/CLAUDE.md, "Hard Rules")
 
 ---
@@ -206,7 +206,9 @@ dev dependency, zero runtime.
 
 ## 5. Area C: security engineering
 
-C-1 pre-parse depth and element limits: planned hardening.
+C-1 depth and width limits: done in [PR 35](https://github.com/dlpz-SEC/adte-detection-triage-engine/pull/35), merged after
+this research was written. The check runs after parsing, not before. The parser itself is protected by
+the 1 MB body cap and by turning its `RecursionError` into the same 422.
 
 | Claim | Source | Status |
 |---|---|---|
@@ -226,8 +228,8 @@ C-1 pre-parse depth and element limits: planned hardening.
 | pip `--require-hashes` guards against tampering; PyPI attestations bind files to a publisher. | https://pip.pypa.io/en/stable/topics/secure-installs/ ; https://docs.pypi.org/attestations/ | verified |
 | OpenSSF Scorecard (2026-11): re2 6.2, jmespath.py 5.7, pyyaml 5.1. | https://api.scorecard.dev | verified |
 
-Planned hardening controls (inference, smallest first):
-- **C-1.** A pre-parse limit on JSON nesting depth and element count, mapped to a JSON 422, plus a regression test. No new dependency.
+Hardening controls (inference, smallest first; C-1 is done, the rest are planned):
+- **C-1. Done in PR 35.** A limit on JSON nesting depth (64) and items per object or array (10,000), checked after parsing and mapped to a JSON 422, with regression tests. No new dependency.
 - **C-2.** Mappings live only in the repo as reviewed YAML, loaded with `safe_load` and a strict schema that fails at startup. No upload route.
 - **C-3.** No regex in Phase 1 mappings; if needed later, RE2 with `fullmatch` and an input-length cap.
 - **C-4.** `unmapped` is size-capped, never scored, and passes the existing LLM-narrative sanitizer.
@@ -274,7 +276,7 @@ Effort: S = under a day, M = 2-4 days, L = a week or more (inference).
 | O1 | Declarative YAML mapping layer + 3 new sources + golden fixtures | M | new mappings module and folder; one hook in `_coerce_to_incident` after the existing branches | missing-field over-scoring (gap 5) or user-less rejection (gap 3); mapping drift | golden raw-in / normalized-out pairs, run-twice hash, 4 golden pins unchanged, Hypothesis on the unwrapper | software + security engineering; matches "custom parsers" and "normalized fields" | depends on the gap-5 decision (plan step) |
 | O2 | Measured triage accuracy per source: labelled corpus + confusion matrix pinned in CI | S-M | tests and a script only | small synthetic corpus overstates accuracy; must show n | pinned matrix test fails when scoring moves it | high: FP measurement is the top recurring theme | no |
 | O3 | Generated ATT&CK Navigator layer (format 4.5, ATT&CK v20) from the technique map + corpus | S | a script and a docs artefact | must say "techniques triaged", never "detection coverage" | schema check of the layer JSON in a test | high per hour; 5-minute verifiable | no |
-| O4 | Hardened ingest edge (controls C-1 to C-4) + property tests | S | `server.py` JSON parsing; tests | none significant | regression + Hypothesis properties | security engineering | no |
+| O4 | Hardened ingest edge (controls C-1 to C-4; C-1 done in PR 35) + property tests | S | the mapping loader and `unmapped` handling; tests | none significant | regression + Hypothesis properties | security engineering | no |
 | O5 | Sigma as an advisory lens (`sigma match` over normalized events) | M | new LGPL dependency; extra evidence on the verdict | overlaps the detection-as-code repo; OCSF pipeline is pre-release with no auth categories | per-rule positive/negative fixtures | high for DE roles, but better shown in the DaC repo | no, if kept out of `engine.py` |
 | O6 | Webhook push ingest with per-source auth (C-5) | M | new route, secrets, replay cache | new attack surface on a public demo | HMAC, replay and rotation tests | security engineering | no |
 | O7 | Offline LLM-suggested mapping, human-approved, saved as YAML | M-L | a CLI tool; output is a draft YAML | 0.59-0.98 accuracy means review cost; extra explaining | strict schema, injection strings in samples | low for entry roles (no posting asks) | no |
@@ -284,7 +286,7 @@ Effort: S = under a day, M = 2-4 days, L = a week or more (inference).
 
 ### Ranking
 
-1. **O1 (with O4 folded in as its first step).** It is the stated goal, it is cheap to bound
+1. **O1 (with the rest of O4, C-2 to C-4, folded in; C-1 is done).** It is the stated goal, it is cheap to bound
    safely, and its golden fixtures become the corpus that O2 and O3 need. Area E ranks
    Sigma-on-normalized-events first for hiring, but ADTE triages rather than detects, so the
    measured-accuracy half of that idea moves to O2 and the Sigma half stays in the
@@ -296,6 +298,6 @@ Effort: S = under a day, M = 2-4 days, L = a week or more (inference).
 Then O5 (in the detection-as-code repo), O6, O7. O8 and O9 are rejected. O10 waits for the lab
 schedule.
 
-**Pick: O1 + O4 as Phase 1, then O2, then O3.** The open decision for Phase 1 is how to treat
+**Pick: O1 + the rest of O4 (C-2 to C-4) as Phase 1, then O2, then O3.** The open decision for Phase 1 is how to treat
 sources with no user or no device ID (gaps 3 and 5). The plan document lays out three options:
 accept it, limit to user + device sources, or take an `engine.py` waiver. It recommends one.

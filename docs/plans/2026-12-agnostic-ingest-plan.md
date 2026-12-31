@@ -11,8 +11,10 @@ ADTE accepts alert JSON from sources it has no hand-written adapter for. Each so
 by a reviewed, versioned YAML mapping file. Scoring stays deterministic, ADTE stays triage-only,
 and every existing verdict stays byte-identical.
 
-**Phase 1 scope (decided 2026-12-19):** O1 (mapping layer + 3 sources) + O4 (hardened ingest edge)
-+ O2 (measured triage accuracy). Everything else is an optional later phase.
+**Phase 1 scope (decided 2026-12-19, updated 2026-12-30):** O1 (mapping layer + 3 sources) + the rest
+of O4 (hardened ingest edge) + O2 (measured triage accuracy). O4's first control, C-1, is done
+([PR 35](https://github.com/dlpz-SEC/adte-detection-triage-engine/pull/35)); C-2 to C-4 stay
+in Phase 1. Everything else is an optional later phase.
 
 ---
 
@@ -88,16 +90,27 @@ Signals each source would feed under (b) (inference from the table):
 
 ### 2.1 Ingest edge (O4)
 
-- **C-1 pre-parse depth and element limits.** A small stdlib scan of the request body before or
-  inside JSON loading, bounding nesting depth (for example 32) and total elements (for example
-  10,000). An over-limit body gets a JSON 422. It applies to every JSON route, not only triage.
-  If the separate fix for this has already landed, Phase 1 reuses it.
+- **C-1 depth and width limits: done in [PR 35](https://github.com/dlpz-SEC/adte-detection-triage-engine/pull/35).**
+  `check_json_shape` in `adte/server.py` runs **after** the body is parsed, and before pydantic or the
+  unwrapper sees it. It refuses nesting past 64 levels, or more than 10,000 items in any one object or
+  array, with a JSON 422. A body too deep for the parser itself gets the same 422. It covers every route
+  that reads its body through `get_json`. Phase 1 reuses it. NDJSON lines are not read through
+  `get_json`, so the unwrapper must run the same check on each parsed line and turn a parser
+  `RecursionError` into the same 422.
+- **C-2, C-3 and C-4 stay in Phase 1.** Is Phase 1 unsafe without each one?
+  - **C-2, mappings only from reviewed repo files, loaded with `safe_load` and a strict schema: yes,
+    unsafe.** A mapping decides which values reach scoring, so a bad or outside file could change verdicts.
+  - **C-3, no regex in mappings: not unsafe as designed**, because Phase 1 has no regex. It becomes unsafe
+    if one is added: Python's `re` has no timeout, so crafted alert text could tie up a worker thread.
+  - **C-4, `unmapped` is size-capped, never scored, and sanitized before any LLM prompt: yes, unsafe.**
+    Each path repeats its parent key names, so one body under 1 MB could expand into a huge response. The
+    cap must limit both the number of paths and the length of each, while they are collected.
 - **Bounded unwrapper** (research §2.1): NDJSON when the body has several lines (line cap), plus a
   fixed list of envelope keys (`value`, `Records`, `hits.hits`, `_source`, `detail`, `result`,
   `alerts`) to the existing depth of 4. Multi-alert bodies keep going to `/api/triage/batch`.
 - **Timestamp normalizer**: epoch values above 1e11 are ms, otherwise seconds; ISO with `Z`,
   `+00:00` or `+0000`; fractions trimmed to 6 digits; naive times rejected with a 422, never assumed UTC.
-- No regex in mappings (control C-3). Mappings load with `yaml.safe_load` only, from the repo only.
+- No regex in mappings (C-3). Mappings load with `yaml.safe_load` only, from the repo only (C-2).
 
 ### 2.2 Mapping layer (O1)
 
@@ -137,7 +150,7 @@ changelog:
   their routing is unchanged.
 - **Unmapped fields.** The model cannot hold them without a `models.py` waiver. Phase 1 adds an
   `ingest` block to the triage response only when a mapping was used:
-  `{mapping, mapping_version, unmapped_paths: [...] (capped), unmapped_count}`. No signal reads it.
+  `{mapping, mapping_version, unmapped_paths: [...] (capped, C-4), unmapped_count}`. No signal reads it.
   Responses that did not use a mapping are byte-identical.
 - Okta maps with `source: okta` (already a valid value). CrowdStrike and Elastic map with
   `source: generic`, and the mapping name in `ingest` says which.
@@ -167,10 +180,10 @@ changelog:
 
 | Path | Change |
 |---|---|
-| `adte/ingest/__init__.py`, `adte/ingest/edge.py` | new: depth/element scan, unwrapper, timestamp normalizer |
+| `adte/ingest/__init__.py`, `adte/ingest/edge.py` | new: unwrapper (reuses the C-1 check), timestamp normalizer |
 | `adte/ingest/mapping.py` | new: `MappingSpec`, path getter, applier, registry loader, detector |
 | `adte/data/mappings/{crowdstrike_detection,elastic_alert,okta_system_log}.yaml` | new |
-| `adte/server.py` | registry hook in `_coerce_to_incident`; `ingest` block on mapped responses; C-1 if not already landed |
+| `adte/server.py` | registry hook in `_coerce_to_incident`; `ingest` block on mapped responses (C-1 is already there) |
 | `frontend/src/app.jsx` | triage placeholder text names the new sources |
 | `scripts/accuracy_report.py`, `scripts/regen_golden.py` | new (the regen script is cloned from `parity_probe.py`) |
 | `tests/test_ingest_edge.py`, `tests/test_ingest_mapping.py`, `tests/test_ingest_golden.py`, `tests/test_ingest_properties.py`, `tests/test_triage_accuracy.py` | new |
@@ -188,7 +201,7 @@ No waiver is needed for Phase 1.
 - **Option (b):** an alert missing a user or device ID gets a 422 naming the field and the mapping.
 - **Routing:** no mapping matches any existing example or seed; a tie between two mappings gets a 422.
 - **Parity:** `GOLDEN_SOLO` pins (99/83, 99/85, 5/55, 43/57) and `scripts/parity_probe.py` on all 8 examples are unchanged.
-- **Edge:** over-deep and over-wide bodies get a JSON 422 on `/api/triage` and `/api/triage/batch`; NDJSON over the line cap is refused; naive timestamps are refused; ms and s epochs parse the same instant.
+- **Edge:** over-deep and over-wide bodies still get a JSON 422 (`tests/test_json_body_limits.py`, PR 35), and so does an over-deep or over-wide NDJSON line; `unmapped_paths` stays under its cap for a body built to inflate it; NDJSON over the line cap is refused; naive timestamps are refused; ms and s epochs parse the same instant.
 - **Properties (Hypothesis, CI profile, `max_examples=50`):** the unwrapper and applier return a model or raise one typed error; unwrapping is idempotent; consumed paths + unmapped paths = all input leaf paths; the same input gives the same output twice; a signal outside a mapping's `require` and declared fields never fires.
 - **Accuracy:** the pinned confusion matrix.
 - **Gate:** every new test fails on the parent commit (throwaway worktree), and the test-count bump lands in the same PR.
@@ -227,7 +240,7 @@ required per alert), and a measured triage-accuracy report over a labelled synth
 2. Three mappings load and validate at startup; alerts from each triage through `/api/triage`.
 3. Golden raw-to-normalized fixtures pass for all 3 sources.
 4. Alerts missing a user or device ID get a 422 naming the field, and the README carries the Phase 1 scope note.
-5. Over-deep and over-wide bodies get a JSON 422.
+5. Over-deep and over-wide bodies get a JSON 422 (done in PR 35), NDJSON lines included.
 6. All 8 existing examples are byte-identical (`GOLDEN_SOLO` + `parity_probe.py`).
 7. `scripts/accuracy_report.py` prints the per-source matrix with n, pinned by a test.
 8. Every new test fails on the parent commit.
