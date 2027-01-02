@@ -9,7 +9,7 @@ import React from 'react';
 // references/current-claims.md (regenerated from the repos by collect_stats.py).
 // Bump here when the claims file changes.
 const STATS = [
-  { value: '1429', label: 'Automated Tests' },
+  { value: '1452', label: 'Automated Tests' },
   { value: '5 + 2', label: 'Scoring Signals' },
   { value: '2', label: 'SIEM Adapters' },
   { value: '42', label: 'ATT&CK Map Entries' },
@@ -41,7 +41,7 @@ const STAGE_DETAILS = [
   { n: '05', title: 'Score', body: 'Five core weighted signals summing to exactly 100: impossible travel 30, MFA fatigue 25, IP reputation 20, device novelty 15, login-hour anomaly 10. A signal with no evaluable data skips, and its weight redistributes proportionally across the rest — a Wazuh alert with no geo data is scored on the signals that remain. Two additive signals then apply only when their evidence exists: cluster context up to +15 and file reputation up to +40, capped at 100 total. They can raise a score, never lower one.' },
   { n: '06', title: 'Verdict', body: 'Below 30 is low risk, 30–70 is medium, above 70 is high. Scoring is deterministic: the same incident with the same enrichment data always produces the same score, per-signal rationale and recommendation. Live threat-intel answers can change between runs; the scoring rules do not.' },
   { n: '07', title: 'Audit, correlate, respond', body: 'The verdict is written to the SQLite audit trail first, then a fail-open case ingest joins or creates a correlated case (shared source IP, user, or file hash inside a 60-minute window; a kill-chain flag fires on 3+ ascending ATT&CK tactics across 2+ members). The response carries the score, verdict, per-signal rationale, MITRE technique details, and recommended actions.' },
-  { n: '✦', title: 'LLM narrative — advisory only', body: 'An optional Claude-generated analyst narrative (use_llm) runs after the verdict is final and falls back to a deterministic template. It annotates the verdict and cannot change it, because the verdict is computed first.' },
+  { n: '✦', title: 'LLM narrative — advisory only', body: 'An optional Claude-generated analyst narrative (use_llm) runs after the verdict is final and falls back to a deterministic template. It annotates the verdict and cannot change it, because the verdict is computed first. The hosted demo runs without a Claude key, so it shows the template.' },
 ];
 
 // ---------------------------------------------------------------------------

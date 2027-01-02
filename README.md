@@ -64,6 +64,11 @@ Without a login, protected views show an authentication prompt.
   placeholder view exists, and it is hidden from the navigation.
 - On the hosted demo the Wazuh Indexer sits on a private VM and no Sentinel credentials are set, so the
   queue serves the 8-alert demo seed. Live pulls run where those are reachable.
+- The hosted demo runs without a Claude key and shows the template narrative.
+- Anthropic keeps prompts and replies for `claude-opus-5-6` for at least 30 days, and up to
+  2 years if its safety systems flag them
+  ([API and data retention](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention),
+  [Covered models](https://support.claude.com/en/articles/15425695-covered-models)).
 - The CLI's `--input` takes one incident file per run, and the CLI has no case correlation or
   cluster-context signal. The API and UI batch up to 25 alerts (`POST /api/triage/batch`). The Incident
   Drill is API only.
@@ -214,7 +219,7 @@ October 2026 hosting-platform incident:
 
 ## Testing and change control
 
-- 1429 tests in 62 files under `tests/`: unit, integration, adversarial and golden-parity.
+- 1452 tests in 62 files under `tests/`: unit, integration, adversarial and golden-parity.
 - CI (`.github/workflows/ci.yml`) runs on every push: pre-commit, tests, a check that the README and
   Overview page test counts do not exceed what pytest collects (`tools/check_public_claims.py`), and the
   frontend build. `main` requires the two checks to pass, up to date with `main`, administrators included.

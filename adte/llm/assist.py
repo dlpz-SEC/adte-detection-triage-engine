@@ -398,13 +398,40 @@ def _build_llm_prompt(decision_output: dict[str, Any]) -> str:
     )
 
 
+def _bad_fields(reply: dict[str, Any]) -> list[str]:
+    """Name the reply fields that have the wrong type or are blank.
+
+    ``nist_phases`` is not judged here: its caller drops bad entries instead.
+
+    Args:
+        reply: A parsed reply that has every required key.
+
+    Returns:
+        Names of the unusable fields; empty when all are usable.
+    """
+    narrative = reply["narrative"]
+    tactics = reply["mitre_tactics"]
+    techniques = reply["mitre_techniques"]
+    usable = {
+        "narrative": isinstance(narrative, str) and bool(narrative.strip()),
+        "mitre_tactics": isinstance(tactics, list) and all(isinstance(t, str) for t in tactics),
+        "mitre_techniques": isinstance(techniques, list)
+        and all(
+            isinstance(t, dict) and isinstance(t.get("id"), str) and isinstance(t.get("name"), str)
+            for t in techniques
+        ),
+        "confidence_note": isinstance(reply["confidence_note"], str),
+    }
+    return [name for name, ok in usable.items() if not ok]
+
+
 def _parse_llm_response(text: str) -> dict[str, Any] | None:
     """Parse and validate the JSON dict from the LLM response text.
 
     Strips markdown code fences if present, then parses as JSON and
-    validates that all required keys are present.  An unusable reply is
-    logged with the reason only, never its text, which may repeat
-    untrusted alert content.
+    validates that all required keys are present with usable values.  An
+    unusable reply is logged with the reason only, never its text, which
+    may repeat untrusted alert content.
 
     Args:
         text: Raw text from the LLM response.
@@ -420,7 +447,11 @@ def _parse_llm_response(text: str) -> dict[str, Any] | None:
     try:
         result: dict[str, Any] = json.loads(text.strip())
         missing = _REQUIRED_KEYS.difference(result.keys())
-        if not missing:
+        if missing:
+            reason = f"missing keys: {', '.join(sorted(missing))}"
+        elif bad := _bad_fields(result):
+            reason = f"wrong type or blank: {', '.join(bad)}"
+        else:
             # The model may cite a CSF 1.1 ID or invent one; only IDs ADTE
             # can stand behind reach the report.
             phases = result.get("nist_phases")
@@ -432,7 +463,6 @@ def _parse_llm_response(text: str) -> dict[str, Any] | None:
                 )
             )
             return result
-        reason = f"missing keys: {', '.join(sorted(missing))}"
     except (json.JSONDecodeError, AttributeError):
         reason = "not a JSON object"
 
@@ -495,7 +525,9 @@ def _call_claude(prompt: str) -> dict[str, Any] | None:
         )
         return None
     finally:
-        # Don't wait: a call past the deadline ends on its own timeout.
+        # Don't wait: the request stops at the deadline. The abandoned call can
+        # run on in its thread: a retry-after wait (up to 60 s) or a slowly
+        # arriving reply (the SDK timeout restarts on data) can outlast it.
         pool.shutdown(wait=False)
 
 

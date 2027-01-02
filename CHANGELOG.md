@@ -5,6 +5,17 @@ Reconstructed from git history and cross-checked against `Handoff.md`.
 
 ---
 
+## 2027-01-01 — A wrong-typed Claude reply falls back to the template
+
+The reply check looked for the five keys but not their types, so a wrong type reached the API, stayed
+cached for 24 hours and could blank the results page.
+
+- **Reply check:** a wrong-typed field, or a blank narrative, now gives the template and is not cached.
+  The log names the field, never its value. Bad `nist_phases` entries are still dropped, as before.
+- **Tests:** the deadline test now checks that the call returns on time, and the 25 s deadline is pinned.
+- **Text:** corrected the login-hour description and two timeout comments, and stated that the hosted
+  demo has no Claude key and how long Anthropic keeps data sent with one.
+
 ## 2026-12-31 — A failed VirusTotal hash lookup is "not checked", not clean
 
 A rate-limited, failed or over-quota hash lookup used to score like a clean scan and stay cached

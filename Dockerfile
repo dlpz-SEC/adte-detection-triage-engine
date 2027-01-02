@@ -59,6 +59,7 @@ ENV ADTE_DRY_RUN=true \
 # exact. The work is I/O-bound (threat-intel HTTP, Claude, SQLite), so threads
 # carry the concurrency. Under gthread, --timeout only catches a wedged worker,
 # it no longer ends a slow request: every outbound call sets its own timeout
-# (threat intel 10 s, Wazuh and Sentinel 30 s, Claude 30 s).
+# (threat intel 10 s, Wazuh and Sentinel 30 s, Claude 12 s per attempt and
+# 25 s in total).
 EXPOSE 8080
 CMD ["sh", "-c", "gunicorn adte.server:app --bind 0.0.0.0:${PORT:-8080} --workers 1 --threads 8 --worker-class gthread --timeout 60"]
