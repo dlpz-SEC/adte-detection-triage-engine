@@ -26,8 +26,9 @@ Fallback behaviour (IP lookups):
 
 Fallback behaviour (file-hash lookups): hash reputation is VirusTotal-only
 (AbuseIPDB and OTX are IP-only feeds), so there is no multi-source
-averaging step — see ``check_hash()`` for its own, simpler resolution
-order.
+averaging step.  A failed lookup is reported as not checked and never
+cached; the built-in sample answers only when there is no VirusTotal key, or
+for a hash VirusTotal does not know — see ``check_hash()``.
 
 NIST 800-61 Phase: Detection & Analysis — aggregates threat context from
 multiple feeds to produce a single weighted enrichment signal.
@@ -47,7 +48,12 @@ from typing import Any, Literal
 from adte.intel._mock import _mock_hash_lookup, _mock_lookup
 from adte.intel.abuseipdb import AbuseIPDBClient
 from adte.intel.otx import OTXClient
-from adte.intel.virustotal import VirusTotalClient
+from adte.intel.virustotal import (
+    HASH_NOT_FOUND,
+    HASH_NOT_SENT,
+    VirusTotalClient,
+    _neutral_hash,
+)
 from adte.models import FileReputationResult, ProviderAnswer, ThreatIntelResult
 
 _log = logging.getLogger(__name__)
@@ -224,6 +230,19 @@ class _DailyQuota:
             self._count += 1
             return True
 
+    def refund(self, charged_on: date) -> None:
+        """Give back one slot for a call that was never sent.
+
+        Does nothing once the UTC day has changed: the count it was charged
+        to is gone, and the new day must not gain a free call.
+
+        Args:
+            charged_on: The UTC day the slot was charged.
+        """
+        with self._lock:
+            if self._day == charged_on and self._count > 0:
+                self._count -= 1
+
 
 def _quota_limit(provider: str, default: int) -> int:
     """Read a provider's daily quota from ``ADTE_TI_QUOTA_<PROVIDER>``.
@@ -324,6 +343,34 @@ def _synthetic_hash(
     return _mock_hash_lookup(file_hash, hash_type).model_copy(
         update={"resolution": "synthetic", "providers": [row]}
     )
+
+
+def _unchecked_hash(
+    file_hash: str,
+    hash_type: Literal["md5", "sha1", "sha256"],
+    row: ProviderAnswer,
+) -> FileReputationResult:
+    """The answer for a hash VirusTotal was meant to check but did not.  Never cached.
+
+    A hash the sample calls malicious (EICAR, a published test file) keeps that
+    verdict, tagged with the reason.  Any other hash is simply not checked: the
+    result is neutral, with ``source="virustotal-error"`` and no ``resolution``.
+
+    Args:
+        file_hash: Pre-validated, lowercase hex digest string.
+        hash_type: The digest algorithm implied by *file_hash*'s length.
+        row: VirusTotal's row, which carries the reason.
+
+    Returns:
+        The tagged sample result, or the neutral one.
+    """
+    sample = _synthetic_hash(file_hash, hash_type, row)
+    if sample.is_malicious:
+        return sample.model_copy(
+            update={"tags": [*sample.tags, f"VirusTotal not checked: {row.detail}"]}
+        )
+    failure = "rate_limited" if row.status == "rate_limited" else "error"
+    return _neutral_hash(file_hash, hash_type, failure).model_copy(update={"providers": [row]})
 
 
 class ThreatIntelAggregator:
@@ -581,17 +628,19 @@ class ThreatIntelAggregator:
 
         File-hash reputation is VirusTotal-only (AbuseIPDB and OTX are
         IP-only feeds), so there is no cross-source averaging step here —
-        unlike ``check()``, resolution either reaches VirusTotal or falls
-        back to the mock directly.
+        unlike ``check()``, VirusTotal answers or nobody does.
 
         Resolution order:
           1. Return the cached result if this hash was already queried.
           2. Return the deterministic mock result if no keys are configured
              at all (pure mock mode).
           3. Return the mock result if VirusTotal specifically is not
-             configured, or its daily quota is exhausted.
-          4. Query VirusTotal; fall back to the mock result if the call
-             errors.
+             configured.
+          4. Query VirusTotal and cache its answer.  A hash it does not know
+             (404) gets the mock result, cached like any other answer.
+          5. If the daily quota is used up, or the call failed or was skipped,
+             return a "not checked" result (``_unchecked_hash``), uncached, so
+             the next lookup tries again.  A skipped call costs no quota.
 
         Args:
             file_hash: Pre-validated, lowercase hex digest string.
@@ -613,7 +662,7 @@ class ThreatIntelAggregator:
             self._cache[cache_key] = result
             return result
 
-        # 3. VirusTotal not configured or its daily quota is exhausted
+        # 3. VirusTotal not configured
         # (tolerate hand-constructed aggregators without _vt_client/_vt_quota
         # — tests build instances via __new__, mirroring check()'s handling
         # of a missing _quotas list).
@@ -628,24 +677,26 @@ class ThreatIntelAggregator:
             result = _synthetic_hash(file_hash, hash_type, _VT_NOT_CONFIGURED)
             self._cache[cache_key] = result
             return result
+        # Read before charging: if midnight falls in between, the refund below
+        # does nothing, which only ever errs towards one call too few.
+        today = datetime.now(timezone.utc).date()
         if not vt_quota.try_acquire():
             _log.info(
-                "ThreatIntelAggregator: VirusTotal daily budget used up for hash "
-                "lookup of %s; serving mock result",
+                "ThreatIntelAggregator: VirusTotal daily budget used up; hash %s not checked",
                 file_hash,
             )
-            result = _synthetic_hash(file_hash, hash_type, _row(vt_client, None))
-            self._cache[cache_key] = result
-            return result
+            return _unchecked_hash(file_hash, hash_type, _row(vt_client, None))
 
-        # 4. Live VirusTotal lookup, falling back to the mock on error.
+        # 4. Live VirusTotal lookup.
         live_result = vt_client.check_hash(file_hash, hash_type)
-        if live_result.source.endswith("-error"):
-            _log.warning(
-                "ThreatIntelAggregator: VirusTotal hash lookup failed for %s; falling back to mock",
-                file_hash,
-            )
+        if HASH_NOT_FOUND in live_result.tags:
             result = _synthetic_hash(file_hash, hash_type, _row(vt_client, live_result))
+        elif live_result.source.endswith("-error"):
+            # 5. No answer.  Not cached: it would hide the real one for an hour.
+            if HASH_NOT_SENT in live_result.tags:
+                vt_quota.refund(today)
+            _log.warning("ThreatIntelAggregator: VirusTotal did not check hash %s", file_hash)
+            return _unchecked_hash(file_hash, hash_type, _row(vt_client, live_result))
         else:
             result = live_result.model_copy(
                 update={"resolution": "live", "providers": [_row(vt_client, live_result)]}

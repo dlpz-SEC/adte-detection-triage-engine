@@ -5,6 +5,19 @@ Reconstructed from git history and cross-checked against `Handoff.md`.
 
 ---
 
+## 2026-12-31 — A failed VirusTotal hash lookup is "not checked", not clean
+
+A rate-limited, failed or over-quota hash lookup used to score like a clean scan and stay cached
+for an hour. Waiver #5 in `docs/DECISIONS.md` has the decisions and the before/after scores.
+
+- **Lookup:** failures are never cached, and a call that was never sent costs no quota.
+- **Verdict:** an unchecked file adds no points and no confidence, and the reason says why. A low-risk
+  alert with an unchecked file is held for review instead of auto-closed. A hash past the limit of 5 per
+  alert counts as unchecked too.
+- **Order:** file hashes are looked up before IPs, because files have no other source. Cost: a new IP in
+  the same alert can lack VirusTotal's answer for up to 1 hour.
+- **Unchanged:** weights, thresholds, sample mode, and the output of all eight examples.
+
 ## 2026-12-30 — Claude narrative moved to `claude-opus-5-6`
 
 The optional `use_llm` narrative called Claude Opus 4.5, which Anthropic retires on

@@ -53,12 +53,11 @@ Without a login, protected views show an authentication prompt.
   The four malware demo alerts score 73, 78, 81 and 83 when triaged in order, because of the
   file-reputation signal and as later alerts join the same case (the queue only peeks at cases, so it
   shows 73 for all four).
-- **VirusTotal.** If a file-hash lookup is rate-limited, fails, or finds the daily quota spent, ADTE
-  answers from a small built-in sample table instead. A hash not in that table comes back as no
-  detections and scores 0, and that answer is cached for 1 hour, so a file can show clean when
-  VirusTotal never checked it
-  ([`adte/intel/aggregator.py:631-654`](adte/intel/aggregator.py), [details](docs/THREAT_INTEL.md#a-failed-hash-lookup-is-cached-as-no-detections)).
-  The Threat Intel view marks such an answer as sample data.
+- **VirusTotal.** Its free key allows one call every 15 seconds, shared by IP and file-hash lookups. File
+  hashes go first, so a new IP's answer can lack VirusTotal for up to 1 hour. A hash lookup that fails is
+  reported as not checked and is never counted as clean, and so is any hash past an alert's first 5
+  ([details](docs/THREAT_INTEL.md#a-failed-hash-lookup-is-reported-as-not-checked)). With no key, a small
+  built-in sample table answers, and a hash not in it scores 0, the same as a clean file.
 - **IP fallback.** If every IP provider fails, a built-in sample feed answers (cached 1 h) and flags two real public ranges.
 - **User baselines.** Known devices and usual hours come from built-in demo profiles; any other user gets an empty one.
 - **Agentic analysis** (natural-language queries, autonomous investigation) is not built. Only a
@@ -128,7 +127,7 @@ five-signal engine does. Thresholds and the confidence formula: [docs/DECISIONS.
 |-------|---------|--------------------|
 | above 70 | HIGH RISK | Disable the account, revoke sessions, escalate to Tier 2 |
 | 30 to 70 | MEDIUM RISK | Escalate to an analyst for review |
-| below 30 | LOW RISK | Auto-close, update the baseline |
+| below 30 | LOW RISK | Auto-close, update the baseline; held for review if a file hash could not be checked |
 
 The four bundled examples, run with no API keys (golden-pinned in
 [`tests/test_cluster_integration.py`](tests/test_cluster_integration.py)):
@@ -215,7 +214,7 @@ October 2026 hosting-platform incident:
 
 ## Testing and change control
 
-- 1358 tests in 61 files under `tests/`: unit, integration, adversarial and golden-parity.
+- 1429 tests in 62 files under `tests/`: unit, integration, adversarial and golden-parity.
 - CI (`.github/workflows/ci.yml`) runs on every push: pre-commit, tests, a check that the README and
   Overview page test counts do not exceed what pytest collects (`tools/check_public_claims.py`), and the
   frontend build. `main` requires the two checks to pass, up to date with `main`, administrators included.

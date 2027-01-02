@@ -9,7 +9,7 @@ import React from 'react';
 // references/current-claims.md (regenerated from the repos by collect_stats.py).
 // Bump here when the claims file changes.
 const STATS = [
-  { value: '1358', label: 'Automated Tests' },
+  { value: '1429', label: 'Automated Tests' },
   { value: '5 + 2', label: 'Scoring Signals' },
   { value: '2', label: 'SIEM Adapters' },
   { value: '42', label: 'ATT&CK Map Entries' },
@@ -566,7 +566,7 @@ function KnownLimits() {
       <div className="panel">
         <div className="panel-body">
           {row('ENDPOINT', 'A host alert whose only evidence is an unknown device scores about 33 (medium) within baseline hours: the identity signals skip, so only device novelty scores. The four malware demo alerts score 73, 78, 81 and 83 when run in order, because of the file-reputation signal and as siblings join one case.')}
-          {row('VIRUSTOTAL', 'When a file-hash lookup cannot run (no key, VirusTotal’s rate limit or quota, or an error), ADTE falls back to a small built-in sample table. A hash not in that table scores 0 points, the same as a clean file.')}
+          {row('VIRUSTOTAL', 'With no VirusTotal key, a small built-in sample table answers file-hash lookups, and a hash not in it scores 0 points, the same as a clean file. With a key, a lookup that fails is reported as not checked and adds no points or confidence.')}
           {row('AGENTIC', 'Agentic analysis (natural-language queries, autonomous investigation) is not built. Only a placeholder view exists, and it is hidden from the navigation.')}
         </div>
       </div>

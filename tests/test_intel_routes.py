@@ -285,14 +285,14 @@ class TestHashRoute:
 class TestHashRouteWhenVirusTotalMisbehaves:
     """What the response says when the live lookup does not produce a verdict."""
 
-    def test_rate_limited_gives_synthetic_and_a_rate_limited_row_with_no_verdict(
+    def test_rate_limited_gives_a_rate_limited_row_and_no_verdict(
         self, http, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The view turns this into 'rate limit hit, try again in a minute' and shows no verdict."""
         _install_hash_aggregator(monkeypatch, _hash_result("virustotal-error", 0.0, "rate_limited"))
         body = http.get(f"/api/intel/hash?hash={UNKNOWN}").get_json()
         row = body["providers"][0]
-        assert body["resolution"] == "synthetic"
+        assert body["resolution"] is None  # re-pinned from "synthetic" (Waiver #5)
         assert (row["provider"], row["status"]) == ("virustotal", "rate_limited")
         assert row["is_malicious"] is None and row["confidence"] is None
         assert "daily" not in row["detail"]  # a minute's wait, not the day's budget
@@ -304,7 +304,7 @@ class TestHashRouteWhenVirusTotalMisbehaves:
         vt.check_hash.assert_not_called()
         row = body["providers"][0]
         assert (row["status"], row["detail"]) == ("rate_limited", "daily budget used up")
-        assert body["resolution"] == "synthetic"
+        assert body["resolution"] is None  # re-pinned from "synthetic" (Waiver #5)
 
     def test_plain_error_keeps_the_fallback_but_is_labelled_error(
         self, http, monkeypatch: pytest.MonkeyPatch

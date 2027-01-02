@@ -81,11 +81,15 @@ def _build_analyst_notes(decision_output: dict[str, Any]) -> list[str]:
     rationale = decision_output.get("rationale", [])
 
     fired = [r for r in rationale if r.get("score", 0) > 0]
+    # The engine holds a low-risk alert whose file could not be checked.
+    held = "recheck_file_hash" in decision_output.get("actions", [])
 
     if verdict == "high_risk":
         notes.append("HIGH RISK — immediate containment recommended per NIST 800-61.")
     elif verdict == "medium_risk":
         notes.append("MEDIUM RISK — escalate for analyst review within SLA.")
+    elif held:
+        notes.append(f"LOW RISK — {decision_output['recommended_action']}.")
     else:
         notes.append("LOW RISK — consider auto-closing and updating baselines.")
 
@@ -95,6 +99,10 @@ def _build_analyst_notes(decision_output: dict[str, Any]) -> list[str]:
         )
 
     if not fired:
-        notes.append("No signals fired — all indicators were benign.")
+        notes.append(
+            "No signals fired, but a file hash was not checked."
+            if held
+            else "No signals fired — all indicators were benign."
+        )
 
     return notes

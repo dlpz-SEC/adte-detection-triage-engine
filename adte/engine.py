@@ -26,7 +26,7 @@ from adte.decision_policy import (
     compute_confidence,
 )
 from adte.intel.sigma_fp_registry import FPRegistry
-from adte.intel.threat_intel import check_file_hash, check_threat_intel
+from adte.intel.threat_intel import _HASH_TYPE_BY_LENGTH, check_file_hash, check_threat_intel
 from adte.models import (
     FileReputationResult,
     NormalizedIncident,
@@ -92,6 +92,7 @@ _MFA_WINDOW_MINUTES: float = 10.0
 #   hostile many-file alert cannot blow the route deadline; _HASH_RE keeps
 #   malformed hashes out of check_file_hash (which would raise ValueError).
 _MAX_HASH_LOOKUPS: int = 5
+_LOOKUP_LIMIT: str = "lookup limit reached"  # why a hash past that cap is not checked
 _HASH_RE: re.Pattern[str] = re.compile(r"[0-9a-f]{32}|[0-9a-f]{40}|[0-9a-f]{64}")
 
 # Recommended actions keyed by verdict.
@@ -100,6 +101,24 @@ _RECOMMENDED_ACTIONS: dict[Verdict, str] = {
     "medium_risk": "Escalate to analyst for manual review within SLA",
     "low_risk": "Auto-close as benign — log for baseline update",
 }
+
+
+def _not_checked(result: FileReputationResult) -> str | None:
+    """Say why a hash was not checked.
+
+    Args:
+        result: A hash lookup result.
+
+    Returns:
+        The cause (e.g. ``"VirusTotal rate limit hit"``), or ``None`` when the
+        result is an answer.
+    """
+    if result.source == "lookup-cap":
+        return _LOOKUP_LIMIT
+    if result.source != "virustotal-error":
+        return None
+    detail = result.providers[0].detail if result.providers else "request failed"
+    return f"VirusTotal {detail}"
 
 
 def _severity_from_score(risk_score: int) -> str:
@@ -180,6 +199,10 @@ class TriageEngine:
         # only for file events whose embedded verdict is absent — an empty
         # dict on every non-file incident keeps solo output unchanged.
         self._file_reputation_results: dict[str, FileReputationResult] = {}
+        self._files_enriched = False
+        # Why file hashes went unchecked; empty when every hash has an answer.
+        # Set by score(), read by decide() and _build_safety().
+        self._unchecked_cause = ""
 
         # Signal results (populated by score()).
         self._signals: dict[str, SignalResult] = {}
@@ -211,6 +234,8 @@ class TriageEngine:
         Returns:
             ``self`` for fluent chaining.
         """
+        self.enrich_files()  # before the IPs: see its docstring
+
         seen_ips: set[str] = set()
         for event in self._incident.events:
             ip = event.ip_address
@@ -222,6 +247,20 @@ class TriageEngine:
             self._threat_intel_results[ip] = check_threat_intel(ip)
             _, ptype = self._fp_registry.is_known_benign_any(ip)
             self._fp_matches[ip] = ptype
+        return self
+
+    def enrich_files(self) -> None:
+        """Look up the incident's file hashes; runs once per engine.
+
+        ``enrich()`` calls this before any IP lookup, and the server calls it
+        before its parallel IP prefetch.  VirusTotal allows one call per 15 s,
+        shared by IPs and hashes: IPs also have AbuseIPDB and OTX, files have
+        nothing else.  Once only, because a second try would find that window
+        shut and replace the real reason for a failure with "rate limit hit".
+        """
+        if self._files_enriched:
+            return
+        self._files_enriched = True
 
         # File-hash reputation (Phase 32).  The embedded Wazuh/VirusTotal
         # verdict (event.file.vt_positives/vt_total) always wins and costs
@@ -235,21 +274,29 @@ class TriageEngine:
             file_hash = (artifact.sha256 or artifact.sha1 or artifact.md5).lower()
             if not file_hash or file_hash in seen_hashes:
                 continue
-            if len(seen_hashes) >= _MAX_HASH_LOOKUPS:
-                break
-            seen_hashes.add(file_hash)
+            over_limit = len(seen_hashes) >= _MAX_HASH_LOOKUPS
+            if not over_limit:
+                seen_hashes.add(file_hash)
             # Embedded verdict present → no lookup needed (the signal reads
             # it straight off the artifact).
             if artifact.vt_positives is not None and artifact.vt_total:
                 continue
             if _HASH_RE.fullmatch(file_hash):
+                if over_limit:  # never looked up: recorded as not checked, not dropped
+                    self._file_reputation_results[file_hash] = FileReputationResult(
+                        file_hash=file_hash,
+                        hash_type=_HASH_TYPE_BY_LENGTH[len(file_hash)],
+                        is_malicious=False,
+                        confidence=0.0,
+                        source="lookup-cap",
+                    )
+                    continue
                 try:
                     self._file_reputation_results[file_hash] = check_file_hash(file_hash)
                 except ValueError:
                     # Malformed hash slipped past the regex guard — never
                     # let enrichment raise; the signal simply has no lookup.
                     pass
-        return self
 
     def llm_enrich(self) -> "TriageEngine":
         """Run LLM-based enrichment on the normalised incident.
@@ -337,6 +384,15 @@ class TriageEngine:
             signals_total=len(self._signals),
             signal_agreement=avg_confidence,
         )
+
+        # No file could be checked, so there is nothing to score: say so.
+        # Registered after confidence so that it cannot move it.
+        if file_result is None and self._unchecked_cause:
+            self._signals["file_reputation"] = (
+                0.0,
+                f"File hash not checked ({self._unchecked_cause}), signal skipped",
+                0.0,
+            )
         return self
 
     def decide(self) -> "TriageEngine":
@@ -362,6 +418,15 @@ class TriageEngine:
                 "request_user_verification",
                 "create_ticket_p3",
             ]
+        elif self._unchecked_cause:
+            # A missing check is not evidence of safety: hold, never auto-close.
+            # A re-run meets the same limit, so only a failed lookup can clear on one.
+            hint = "Look up the hash" if _LOOKUP_LIMIT in self._unchecked_cause else "Re-run triage"
+            self._recommended_action = (
+                f"Do not auto-close: file hash not checked ({self._unchecked_cause}). "
+                f"{hint} or review by hand"
+            )
+            self._actions = ["recheck_file_hash"]
         else:
             self._actions = [
                 "auto_close_incident",
@@ -807,6 +872,10 @@ class TriageEngine:
           verdict is present but came back clean
         - clean scan / clean lookup → 0 points, but the signal still fires
           (negative evidence is applicable)
+        - hash lookup that failed, or that ``_MAX_HASH_LOOKUPS`` ruled out → no
+          candidate at all: it is not a clean scan.  Its cause goes to
+          ``_unchecked_cause`` and into the rationale, unless another event
+          carries a scan of the same hash
 
         ``vt_malicious`` deliberately carries **no** weight: it is an
         unvalidated, caller-supplied boolean, and honouring it made the
@@ -815,15 +884,18 @@ class TriageEngine:
 
         Returns:
             ``(score, rationale, confidence)`` when the incident carries any
-            file evidence, else ``None`` — the signal is then not applicable
-            and never enters the signal set (parity on non-file alerts).
+            scoreable file evidence, else ``None`` — the signal is then not
+            applicable and never enters the scored signal set (parity on
+            non-file alerts).
         """
         weight = SIGNAL_WEIGHTS["file_reputation"]
         best_points: float | None = None
         best_confidence = 0.0
         best_label = ""
         best_note = ""
+        best_hash = ""
         malicious_labels: list[str] = []
+        scanned_hashes: set[str] = set()  # hashes with a usable embedded verdict
 
         for event in self._incident.events:
             artifact = event.file
@@ -855,6 +927,7 @@ class TriageEngine:
                 and artifact.vt_total > 0
                 and 0 <= artifact.vt_positives <= artifact.vt_total
             ):
+                scanned_hashes.add(file_hash)
                 ratio = artifact.vt_positives / artifact.vt_total
                 note = (
                     f"VirusTotal {artifact.vt_positives}/{artifact.vt_total} "
@@ -882,8 +955,10 @@ class TriageEngine:
             # 2. ADTE's own hash lookup (populated in enrich(), which skips
             #    the call entirely when an embedded verdict is present — so
             #    this candidate is rarely co-present with candidate 1).
-            if file_hash and file_hash in self._file_reputation_results:
-                result = self._file_reputation_results[file_hash]
+            #    A lookup that failed is not a candidate: nothing was scanned.
+            result = self._file_reputation_results.get(file_hash)
+            cause = _not_checked(result) if result else None
+            if result and not cause:
                 tag_str = ", ".join(result.tags) if result.tags else "no tags"
                 note = (
                     f"hash reputation {result.source} "
@@ -911,6 +986,11 @@ class TriageEngine:
                         "source flagged confirmed malware; 15-point floor applied — "
                         f"scan evidence did not corroborate: {prior[2]}"
                     )
+                elif cause:
+                    floor_note = (
+                        "source flagged confirmed malware; 15-point floor applied — "
+                        f"file hash not checked ({cause})"
+                    )
                 else:
                     floor_note = "source flagged confirmed malware (no hash to verify)"
                 candidates.append((15.0, 0.4, floor_note))
@@ -926,7 +1006,14 @@ class TriageEngine:
                 malicious_labels.append(label)
             if best_points is None or points > best_points:
                 best_points, best_confidence = points, confidence
-                best_label, best_note = label, note
+                best_label, best_note, best_hash = label, note, file_hash
+
+        unchecked = {
+            h: cause
+            for h, r in self._file_reputation_results.items()
+            if h not in scanned_hashes and (cause := _not_checked(r))
+        }
+        self._unchecked_cause = ", ".join(dict.fromkeys(unchecked.values()))
 
         if best_points is None:
             return None  # not applicable — no file evidence in the incident
@@ -934,6 +1021,13 @@ class TriageEngine:
         rationale = f"Malware reputation — {best_label}: {best_note}"
         if len(malicious_labels) > 1:
             rationale += f"; {len(malicious_labels)} malicious file(s) total"
+        # best_note already covers its own hash (the confirmed-FIM floor).
+        others = [cause for h, cause in unchecked.items() if h != best_hash]
+        if others:
+            rationale += (
+                f"; {len(others)} other file hash(es) not checked "
+                f"({', '.join(dict.fromkeys(others))})"
+            )
         return (best_points, rationale, best_confidence)
 
     # ------------------------------------------------------------------
@@ -994,6 +1088,12 @@ class TriageEngine:
                     "source": r.source,
                     "tags": r.tags,
                     "permalink": r.permalink,
+                    # A failed lookup has no verdict: null, never False.
+                    **(
+                        {"is_malicious": None, "confidence": None, "not_checked": cause}
+                        if (cause := _not_checked(r))
+                        else {}
+                    ),
                 }
                 for h, r in self._file_reputation_results.items()
             }
@@ -1010,7 +1110,7 @@ class TriageEngine:
             Dict with safety-related flags and checks.
         """
         return {
-            "human_review_required": self._verdict != "low_risk",
+            "human_review_required": self._verdict != "low_risk" or bool(self._unchecked_cause),
             "automated_actions_permitted": self._verdict == "high_risk",
             "kill_switch_note": (
                 "ADTE_KILL_SWITCH is reserved for a future execution layer "

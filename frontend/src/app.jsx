@@ -188,7 +188,7 @@ import OverviewPage from './overview.jsx';
         example: "2 related alerts in the last 60 min, kill-chain detected → +13 points.",
       },
       file_reputation: {
-        description: "Multi-engine file-hash malware verdict. The embedded source verdict (Wazuh's VirusTotal integration), an ADTE VirusTotal /files lookup, and a confirmed-malware floor are scored independently — the strongest evidence wins. A detection ratio at or above 0.5 adds the full weight; a partial ratio adds 20; a source-confirmed file keeps a 15-point floor even when the scan comes back clean, because absence of a VirusTotal record is what a novel binary looks like. A clean scan registers 0 (negative evidence). Additive on top of the 100-point core score — malware aggravates, never mitigates; non-file alerts are unaffected.",
+        description: "Multi-engine file-hash malware verdict. The embedded source verdict (Wazuh's VirusTotal integration), an ADTE VirusTotal /files lookup, and a confirmed-malware floor are scored independently — the strongest evidence wins. A detection ratio at or above 0.5 adds the full weight; a partial ratio adds 20; a source-confirmed file keeps a 15-point floor even when the scan comes back clean, because absence of a VirusTotal record is what a novel binary looks like. A clean scan registers 0 (negative evidence). A hash VirusTotal could not check is skipped, not counted as clean. Additive on top of the 100-point core score — malware aggravates, never mitigates; non-file alerts are unaffected.",
         mitre: "T1204 — User Execution / T1105 — Ingress Tool Transfer",
         nist: "DE.AE-07",
         example: "VirusTotal 58/72 engines flag /tmp/malware/eicar.com → +40 points → high risk.",
@@ -1280,7 +1280,12 @@ import OverviewPage from './overview.jsx';
                         VirusTotal {f.vt_positives}/{f.vt_total} engines
                       </span>
                     )}
-                    {!hasEmbedded && lookup && (
+                    {!hasEmbedded && lookup && lookup.not_checked && (
+                      <span className="badge badge-medium" style={{ fontSize: 'var(--fs-caption)' }}>
+                        NOT CHECKED · {lookup.not_checked}
+                      </span>
+                    )}
+                    {!hasEmbedded && lookup && !lookup.not_checked && (
                       <span className="badge" style={{ fontSize: 'var(--fs-caption)', background: ratioBg, color: ratioColor, border: `1px solid ${ratioColor}` }}>
                         {lookup.is_malicious ? 'MALICIOUS' : 'CLEAN'} · {lookup.source}
                         {lookup.positives != null && lookup.total != null ? ` ${lookup.positives}/${lookup.total}` : ''}
@@ -2673,7 +2678,8 @@ import OverviewPage from './overview.jsx';
       };
 
       const vt = res && res.providers[0];
-      const limited = vt && vt.status === 'rate_limited';
+      // No verdict from anyone: say why, never CLEAN. EICAR keeps its sample verdict.
+      const unchecked = res && res.is_malicious === null;
       const color = res && res.is_malicious ? 'var(--critical)' : 'var(--success)';
 
       return (
@@ -2691,12 +2697,12 @@ import OverviewPage from './overview.jsx';
             </button>
           </div>
           {err && <Banner tone="warn" label="ERROR" style={{ marginBottom: 16 }}>{err}</Banner>}
-          {limited && (
-            <Banner tone="warn" label="NO VERDICT" style={{ marginBottom: 16 }}>
-              {vt.detail.startsWith('daily') ? 'VirusTotal daily budget used up, resets at 00:00 UTC.' : 'VirusTotal rate limit hit.'} A failed lookup can be kept for up to 1 hour, so trying again may show this same answer.
+          {unchecked && (
+            <Banner tone="warn" label="NOT CHECKED" style={{ marginBottom: 16 }}>
+              {vt.detail.startsWith('daily') ? 'VirusTotal daily budget used up, resets at 00:00 UTC.' : `VirusTotal ${vt.detail}. Wait 15 seconds, then try again.`} This is not a clean result.
             </Banner>
           )}
-          {res && !limited && (
+          {res && !unchecked && (
             <div className="panel" style={{ marginBottom: 20 }}>
               <div style={{ padding: '16px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                 <span className="mono" style={{ fontSize: 'var(--fs-body)', wordBreak: 'break-all' }}>{res.hash}</span>
@@ -2728,7 +2734,9 @@ import OverviewPage from './overview.jsx';
               <ResolutionNote resolution={res.resolution} />
               {res.resolution === 'synthetic' && (
                 <div style={{ padding: '0 16px 14px', fontSize: 'var(--fs-caption)', color: 'var(--text-muted)' }}>
-                  A sample answer is kept for up to 1 hour, so a repeat lookup may not try VirusTotal again.
+                  {res.tags.some(t => t.startsWith('VirusTotal not checked'))
+                    ? 'VirusTotal did not check this hash. The next lookup tries again.'
+                    : 'A sample answer is kept for up to 1 hour, so a repeat lookup may not try VirusTotal again.'}
                 </div>
               )}
               <ProviderRows providers={res.providers} />
