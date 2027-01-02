@@ -176,10 +176,10 @@ import OverviewPage from './overview.jsx';
         example: "User authenticates from device ID 'unknown-mobile-7f3a' — no prior history.",
       },
       login_hour_anomaly: {
-        description: "Compares authentication timestamp against the user's historical login hour distribution. Logins outside the 95th percentile window are flagged.",
+        description: "Converts each authentication time to the user's own time zone and flags any that fall outside that user's fixed login-hour window.",
         mitre: "T1078 — Valid Accounts",
         nist: "DE.CM-03",
-        example: "User typically logs in 08:00–18:00; authentication at 03:47 UTC is flagged.",
+        example: "User typically logs in 08:00–18:00; authentication at 03:47 local time is flagged.",
       },
       cluster_context: {
         description: "Correlated-case context — the alert is part of an active case (same source IP, user, or file hash within the 60-minute correlation window). Points ramp with sibling count (1 → 5, 2 → 8, 3+ → 10), plus +5 when an ascending ATT&CK kill-chain spans the siblings. Additive on top of the 100-point core score — context aggravates, never mitigates; solo alerts are unaffected.",

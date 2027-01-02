@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from unittest.mock import MagicMock
 
 import pytest
@@ -269,6 +270,7 @@ class TestClaudeAPIPath:
         assert sent["model"] == "claude-opus-5-6"
         assert sent["output_config"] == {"effort": "low"}
         assert sent["timeout"] == 12.0
+        assert mod._LLM_DEADLINE_SECS == 25.0
         # max_tokens covers thinking as well as the reply on this model.
         assert sent["max_tokens"] == 4096
         # Each of these is, or can be, a 400 on this model.
@@ -308,7 +310,7 @@ class TestClaudeAPIPath:
         assert len(mod._llm_cache) == 0
 
     def test_stalled_call_falls_back_at_the_deadline(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """A call that outlives the total deadline gives the template."""
+        """A call that outlives the total deadline gives the template, on time."""
         import adte.llm.assist as mod
 
         mock_client = self._mock_anthropic_client(self._make_valid_llm_response())
@@ -321,15 +323,19 @@ class TestClaudeAPIPath:
 
         mock_client.messages.create.side_effect = stalled
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-abc")
-        monkeypatch.setattr(mod, "_LLM_DEADLINE_SECS", 0.05, raising=False)
+        monkeypatch.setattr(mod, "_LLM_DEADLINE_SECS", 0.05)
         monkeypatch.setattr(mod.anthropic, "Anthropic", lambda **_: mock_client)
 
         try:
+            started = time.monotonic()
             result = generate_summary(_make_decision_output())
+            elapsed = time.monotonic() - started
         finally:
             release.set()
 
         assert "template-based" in result["confidence_note"]
+        # The stall lasts 2 s: a caller that waits it out is not bounded.
+        assert elapsed < 1.0
 
     @pytest.mark.parametrize(
         ("reply", "reason"),
@@ -348,6 +354,62 @@ class TestClaudeAPIPath:
 
         assert [r.levelname for r in caplog.records] == ["WARNING"]
         assert reason in caplog.text
+        assert "REPLY-MARKER" not in caplog.text
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("narrative", ["REPLY-MARKER"]),
+            ("narrative", {"text": "REPLY-MARKER"}),
+            ("narrative", 7),
+            ("narrative", True),
+            ("narrative", None),
+            ("narrative", ""),
+            ("narrative", " \n\t "),
+            ("mitre_tactics", "REPLY-MARKER"),
+            ("mitre_tactics", {"tactic": "REPLY-MARKER"}),
+            ("mitre_tactics", 7),
+            ("mitre_tactics", None),
+            ("mitre_tactics", ["Initial Access", 7]),
+            ("mitre_techniques", "REPLY-MARKER"),
+            ("mitre_techniques", 7),
+            ("mitre_techniques", None),
+            ("mitre_techniques", ["T1078"]),
+            ("mitre_techniques", [{"id": "T1078"}]),
+            ("mitre_techniques", [{"id": 1078, "name": "REPLY-MARKER"}]),
+            ("confidence_note", ["REPLY-MARKER"]),
+            ("confidence_note", {"text": "REPLY-MARKER"}),
+            ("confidence_note", 7),
+            ("confidence_note", True),
+            ("confidence_note", None),
+        ],
+    )
+    def test_bad_field_falls_back_and_is_not_cached(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        field: str,
+        value: object,
+    ) -> None:
+        """A wrong-typed or blank field gives the template and caches nothing."""
+        import adte.llm.assist as mod
+
+        # The other strings carry the marker too, so a logged reply would show.
+        reply = self._make_valid_llm_response() | {
+            "narrative": "REPLY-MARKER narrative",
+            "confidence_note": "REPLY-MARKER note",
+            field: value,
+        }
+        mock_client = self._mock_anthropic_client(reply)
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key-abc")
+        monkeypatch.setattr(mod.anthropic, "Anthropic", lambda **_: mock_client)
+
+        with caplog.at_level("WARNING", logger="adte.llm.assist"):
+            result = generate_summary(_make_decision_output())
+
+        assert "template-based" in result["confidence_note"]
+        assert len(mod._llm_cache) == 0
+        assert f"(wrong type or blank: {field})" in caplog.text
         assert "REPLY-MARKER" not in caplog.text
 
     def test_parse_llm_response_strips_markdown_fences(self) -> None:
